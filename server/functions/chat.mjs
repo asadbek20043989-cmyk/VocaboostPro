@@ -1,6 +1,5 @@
 // Umumiy chat (barcha foydalanuvchilar uchun bitta xona). Telegram imzosi tekshiriladi, spamdan himoya qilinadi.
-//   POST { action: 'send',   uid, text, initData }  ->  { ok: true, msg }
-//   POST { action: 'report', uid, id,   initData }  ->  { ok: true, hidden }
+//   POST { action: 'send', uid, text, reply?, initData }  ->  { ok: true, msg }   (reply — javob beriladigan xabar ID si)
 // Xabarlar `chat/general/<id>` ga FAQAT shu funksiya yozadi (mijoz yozolmaydi: database.rules.json + db.mjs). O'qish — to'g'ridan-to'g'ri Firebase SSE.
 //
 // Himoya qatlamlari:
@@ -8,7 +7,7 @@
 //   2) ism va daraja mijozdan emas, ligadagi yozuvdan olinadi (soxtalashtirib bo'lmaydi);
 //   3) mute (chatMute/<uid>), sekin rejim, daqiqada limit, bir xil matnni takrorlashni to'xtatish;
 //   4) haqorat / havola / @username / telefon raqam filtri (names.mjs + admin qo'shgan so'zlar);
-//   5) shikoyat: 3 ta turli foydalanuvchidan kelsa xabar avtomatik yashiriladi, admin panelda ko'rinadi.
+//   5) moderatsiya admin panelda (xabarni yashirish/o'chirish, mute). Foydalanuvchilar shikoyat qilmaydi — ular "Bloklash" dan foydalanadi.
 import { json, parseBody, verifyInitData, makeDb } from '../lib/tg.mjs';
 import { isBadName, parseBadWords, safeName } from '../lib/names.mjs';
 
@@ -21,6 +20,7 @@ export const DEFAULT_CHAT_CFG = {
   slowSec: 3, // ketma-ket xabarlar orasidagi eng kam vaqt (soniya)
   perMin: 12, // 1 daqiqada eng ko'pi bilan nechta xabar
   minXp: 0, // yozish uchun kerakli minimal XP (spam-botlardan himoya; admin o'zgartiradi)
+  reportMinXp: 100, // shikoyat qilish uchun kerakli minimal XP (soxta akkauntlar bilan xabarni yashirib bo'lmasin)
   maxLen: 300,
   keep: 80, // xonada saqlanadigan oxirgi xabarlar soni
   hideAt: 3, // nechta shikoyatdan keyin xabar yashiriladi
@@ -42,6 +42,7 @@ export function cleanChatCfg(raw) {
     slowSec: clampInt(r.slowSec, 0, 120, d.slowSec),
     perMin: clampInt(r.perMin, 1, 60, d.perMin),
     minXp: clampInt(r.minXp, 0, 1000000, d.minXp),
+    reportMinXp: clampInt(r.reportMinXp, 0, 1000000, d.reportMinXp),
     maxLen: clampInt(r.maxLen, 20, 1000, d.maxLen),
     keep: clampInt(r.keep, 20, 300, d.keep),
     hideAt: clampInt(r.hideAt, 1, 50, d.hideAt),
@@ -146,8 +147,6 @@ export const handler = async event => {
     const lb = await db('GET', `leaderboard/${uid}`);
     if (!lb || lb.deleted) return json(403, { error: 'Avval ilovada biroz mashq qiling, keyin chatga yozasiz' });
 
-    if (body.action === 'report') return await report({ db, uid, cfg, id: String(body.id || '') });
-
     // ---- Xabar yuborish ----
     const xp = Math.max(0, Math.round((Number(lb.xp) || 0) + (Number(lb.xpOffset) || 0)));
     if (xp < cfg.minXp) return json(403, { error: `Chatga yozish uchun kamida ${cfg.minXp} XP kerak (sizda ${xp}). Mashq qiling!` });
@@ -158,13 +157,21 @@ export const handler = async event => {
     const extra = parseBadWords(`${(await db('GET', 'config/blitz/badWords').catch(() => '')) || ''}\n${cfg.badWords}`);
     if (isBadText(text, extra)) return json(400, { error: 'Xabarda nomaqbul so‘z, havola, @username yoki telefon raqam bor' });
 
+    // Javob (reply): asl xabar mavjud va yashirilmagan bo'lsa, qisqa nusxasi xabarga biriktiriladi
+    let re = null;
+    const replyId = String(body.reply || '');
+    if (replyId) {
+      if (!MSG_ID_RE.test(replyId)) return json(400, { error: 'Javob beriladigan xabar topilmadi' });
+      const orig = await db('GET', `chat/${ROOM}/${replyId}`);
+      if (!orig || !orig.text || orig.hidden) return json(404, { error: 'Javob beriladigan xabar topilmadi (o‘chirilgan bo‘lishi mumkin)' });
+      re = { id: replyId, uid: String(orig.uid || ''), name: String(orig.name || "O'quvchi").slice(0, 40), text: String(orig.text).slice(0, 80) };
+    }
+
     const now = Date.now();
-    const lim = (await db('GET', `chatLim/${uid}`)) || {};
-    if (now - (Number(lim.ts) || 0) < cfg.slowSec * 1000) return json(429, { error: `Juda tez. ${cfg.slowSec} soniya kuting` });
-    const win = now - (Number(lim.ws) || 0) < 60000 ? Number(lim.wn) || 0 : 0;
-    if (win >= cfg.perMin) return json(429, { error: 'Daqiqada juda ko‘p xabar yubordingiz. Biroz kuting' });
     const nt = normText(text);
-    if (nt && lim.lt === nt && now - (Number(lim.ts) || 0) < 60000) return json(429, { error: 'Bir xil xabarni qayta yuborib bo‘lmaydi' });
+    // Limit tekshiruvi va band qilish BIR ATOMIK amalda (ETag bilan): parallel so'rovlar sekin rejim va daqiqalik limitni aylanib o'tolmaydi
+    const limErr = await reserveSlot(uid, now, cfg, nt);
+    if (limErr) return limErr;
 
     const id = newId();
     const msg = {
@@ -173,9 +180,15 @@ export const handler = async event => {
       lv: String(lb.level || '').slice(0, 4),
       text,
       ts: now,
+      ...(re ? { re } : {}),
     };
     await db('PUT', `chat/${ROOM}/${id}`, msg);
-    await db('PUT', `chatLim/${uid}`, { ts: now, lt: nt.slice(0, 200), ws: win ? Number(lim.ws) : now, wn: win + 1 });
+
+    // Asl xabar egasiga "sizga javob keldi" belgisi: chatRe/<egasi>/<javob ID si> = vaqt (mijoz shuni sanaydi, chat yopiq bo'lsa ham)
+    if (re && ID_RE.test(re.uid) && re.uid !== uid) {
+      await db('PUT', `chatRe/${re.uid}/${id}`, now).catch(() => {});
+      if (Math.random() < 0.2) await pruneReplies(db, re.uid).catch(() => {});
+    }
 
     // Har safar emas, ~5 martadan birida tozalaymiz (arzon va xona baribir chegaradan ozgina oshadi xolos)
     if (Math.random() < 0.2) await prune(db, cfg.keep).catch(() => {});
@@ -186,22 +199,36 @@ export const handler = async event => {
   }
 };
 
-async function report({ db, uid, cfg, id }) {
-  if (!MSG_ID_RE.test(id)) return json(400, { error: 'Xabar ID xato' });
-  const msg = await db('GET', `chat/${ROOM}/${id}`);
-  if (!msg || !msg.text) return json(404, { error: 'Xabar topilmadi (o‘chirilgan bo‘lishi mumkin)' });
-  if (msg.uid === uid) return json(400, { error: 'O‘z xabaringizga shikoyat qilib bo‘lmaydi' });
-  const rep = (await db('GET', `chatReports/${id}`)) || {};
-  const by = rep.by && typeof rep.by === 'object' ? rep.by : {};
-  if (by[uid]) return json(200, { ok: true, hidden: !!msg.hidden });
-  by[uid] = 1;
-  const n = Object.keys(by).length;
-  // Xabar nusxasi saqlanadi: u keyin tozalanib ketsa ham admin nima haqida shikoyat bo'lganini ko'radi
-  await db('PUT', `chatReports/${id}`, { uid: msg.uid, name: msg.name, text: msg.text, ts: msg.ts, n, by, last: Date.now() });
-  let hidden = !!msg.hidden;
-  if (n >= cfg.hideAt && !hidden) {
-    await db('PATCH', `chat/${ROOM}/${id}`, { hidden: true });
-    hidden = true;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/** chatLim/<uid> ni ETag (if-match) bilan atomik yangilaydi. Cheklov buzilsa json(429) qaytaradi, aks holda null. */
+async function reserveSlot(uid, now, cfg, nt) {
+  const { FIREBASE_DB_URL, FIREBASE_DB_SECRET } = process.env;
+  const url = `${String(FIREBASE_DB_URL).replace(/\/$/, '')}/chatLim/${uid}.json?auth=${encodeURIComponent(FIREBASE_DB_SECRET)}`;
+  for (let i = 0; i < 6; i++) {
+    const g = await fetch(url, { headers: { 'X-Firebase-ETag': 'true' } });
+    if (!g.ok) throw new Error(`DB xatosi ${g.status}`);
+    const etag = g.headers.get('etag') || '';
+    const lim = (await g.json()) || {};
+    if (now - (Number(lim.ts) || 0) < cfg.slowSec * 1000) return json(429, { error: `Juda tez. ${cfg.slowSec} soniya kuting` });
+    const win = now - (Number(lim.ws) || 0) < 60000 ? Number(lim.wn) || 0 : 0;
+    if (win >= cfg.perMin) return json(429, { error: 'Daqiqada juda ko‘p xabar yubordingiz. Biroz kuting' });
+    if (nt && lim.lt === nt && now - (Number(lim.ts) || 0) < 60000) return json(429, { error: 'Bir xil xabarni qayta yuborib bo‘lmaydi' });
+    const next = { ts: now, lt: nt.slice(0, 200), ws: win ? Number(lim.ws) : now, wn: win + 1 };
+    const p = await fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'if-match': etag }, body: JSON.stringify(next) });
+    if (p.ok) return null;
+    if (p.status !== 412) throw new Error(`DB xatosi ${p.status}`);
+    await sleep(25 + Math.random() * 75); // boshqa so'rov oldinroq yozdi — qayta o'qib tekshiramiz
   }
-  return json(200, { ok: true, hidden });
+  return json(429, { error: 'Juda tez. Biroz kuting' });
+}
+
+// Javob belgilarini tozalash: faqat oxirgi 30 tasi va 7 kundan yangisi qoladi
+async function pruneReplies(db, uid) {
+  const v = (await db('GET', `chatRe/${uid}`)) || {};
+  const keys = Object.keys(v).sort((a, b) => Number(v[b]) - Number(v[a]));
+  const cut = Date.now() - 7 * 86400000;
+  const del = {};
+  keys.forEach((k, i) => { if (i >= 30 || Number(v[k]) < cut) del[k] = null; });
+  if (Object.keys(del).length) await db('PATCH', `chatRe/${uid}`, del);
 }

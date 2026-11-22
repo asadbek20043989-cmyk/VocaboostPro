@@ -38,7 +38,7 @@ export const CosAvatar: React.FC<{ src?: string; name?: string; cos?: CosLike; s
 };
 
 /** Ism: rang, yaltirash, belgi, yulduzcha, VIP galochka; ixtiyoriy unvon */
-export const CosName: React.FC<{ name: string; cos?: CosLike; className?: string; showTitle?: boolean }> = ({ name, cos, className = '', showTitle }) => {
+export const CosName: React.FC<{ name: string; cos?: CosLike; className?: string; showTitle?: boolean; center?: boolean }> = ({ name, cos, className = '', showTitle, center }) => {
   const style: React.CSSProperties = {};
   let cls = className;
   if (cos?.nf === 'rainbow') cls += ' vb-fx-rainbow';
@@ -52,14 +52,14 @@ export const CosName: React.FC<{ name: string; cos?: CosLike; className?: string
   }
   if ((cos?.sp || 0) > nowMs()) cls += ' vb-spot-name';
   return (
-    <span className="inline-flex flex-col min-w-0 max-w-full">
+    <span className={`inline-flex flex-col min-w-0 max-w-full ${center ? 'items-center text-center' : ''}`}>
       <span className="inline-flex items-center gap-1 min-w-0">
         {cos?.ns ? <span className="shrink-0">{cos.ns}</span> : null}
         <span className={`truncate ${cls}`} style={style}>{name}</span>
         {cos?.rb === 'star' && <Star className="w-3.5 h-3.5 shrink-0 fill-amber-400 text-amber-400" />}
         {cos?.vf && <PremiumTick size={16} variant="vip" className="shrink-0" title="VIP" />}
       </span>
-      {showTitle && cos?.ti ? <span className="text-[10px] font-bold text-amber-300/90 truncate">{cos.ti}</span> : null}
+      {showTitle && cos?.ti ? <span className={`text-[10px] font-bold text-amber-300/90 truncate max-w-full ${center ? 'text-center' : ''}`}>{cos.ti}</span> : null}
     </span>
   );
 };

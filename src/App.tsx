@@ -1,23 +1,15 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useState, useRef, lazy, Suspense } from 'react';
 import { Megaphone, ExternalLink, ClipboardList, Sparkles } from 'lucide-react';
 import { AppProvider, useApp } from './context/AppContext';
 import { Onboarding } from './components/Onboarding';
 import { BottomNav } from './components/BottomNav';
 import { HomeTab } from './components/HomeTab';
-import { WordsTab } from './components/WordsTab';
-import { GamesTab, GameScreen } from './components/Games';
-import { SurvivalRun } from './components/SurvivalRun';
-import { LearnSession } from './components/Learn';
-import { LeaderboardTab } from './components/LeaderboardTab';
-import { ShopTab } from './components/ShopTab';
 import { LofiMini } from './components/LofiPlayer';
-import { CertificateModal } from './components/CertificateModal';
 import { StreakPopup } from './components/StreakPopup';
 import { FriendDuelHost } from './components/FriendDuel';
 import { GlobalBlitzHost } from './components/GlobalBlitz';
 import { WelcomePopup, welcomeSeen, markWelcomeSeen } from './components/WelcomePopup';
 import { RankChangePopup, loadLastRank, saveLastRank, RankDelta } from './components/RankChangePopup';
-import { LuckyWheel } from './components/LuckyWheel';
 import { BrandMark, Logo, HeaderActions } from './components/Brand';
 import { installGlobalClickSound } from './services/sound';
 import { WeatherFx } from './components/WeatherFx';
@@ -26,12 +18,43 @@ import { PromoModal } from './components/PromoModal';
 import { SurveyModal, SurveyData } from './components/SurveyModal';
 import { GiftReceivedModal } from './components/GiftReceivedModal';
 import { AdminPopup, shouldShowPopup, markPopupShown } from './components/AdminPopup';
-import { LevelTest } from './components/LevelTest';
 import { getTelegramWebApp } from './services/telegram';
 import { useLang } from './services/i18n';
 import { t as tt } from './services/i18n';
 
 /** E'lon matnidagi havolalarni (http, https, t.me) avtomatik ko'k rangda bosiladigan qiluvchi komponent */
+// Og'ir ekranlar alohida bo'laklarga ajratilgan: ilova tezroq ochiladi, ekranlar kerak bo'lganda (yoki bo'sh vaqtda oldindan) yuklanadi
+const loadWords = () => import('./components/WordsTab');
+const loadGames = () => import('./components/Games');
+const loadSurvival = () => import('./components/SurvivalRun');
+const loadLearn = () => import('./components/Learn');
+const loadLeaderboard = () => import('./components/LeaderboardTab');
+const loadShop = () => import('./components/ShopTab');
+const loadCert = () => import('./components/CertificateModal');
+const loadWheel = () => import('./components/LuckyWheel');
+const loadLevelTest = () => import('./components/LevelTest');
+const WordsTab = lazy(() => loadWords().then(m => ({ default: m.WordsTab })));
+const GamesTab = lazy(() => loadGames().then(m => ({ default: m.GamesTab })));
+const GameScreen = lazy(() => loadGames().then(m => ({ default: m.GameScreen })));
+const SurvivalRun = lazy(() => loadSurvival().then(m => ({ default: m.SurvivalRun })));
+const LearnSession = lazy(() => loadLearn().then(m => ({ default: m.LearnSession })));
+const LeaderboardTab = lazy(() => loadLeaderboard().then(m => ({ default: m.LeaderboardTab })));
+const ShopTab = lazy(() => loadShop().then(m => ({ default: m.ShopTab })));
+const CertificateModal = lazy(() => loadCert().then(m => ({ default: m.CertificateModal })));
+const LuckyWheel = lazy(() => loadWheel().then(m => ({ default: m.LuckyWheel })));
+const LevelTest = lazy(() => loadLevelTest().then(m => ({ default: m.LevelTest })));
+
+/** Ilova ochilgach, bo'sh vaqtda keyingi ekranlar va boshlang'ich so'zlarni fonda yuklab qo'yadi (o'tishda kutish bo'lmasin) */
+const prefetchScreens = () => {
+  const run = () => {
+    [loadGames, loadLearn, loadLeaderboard, loadShop, loadWords, loadSurvival, loadCert, loadWheel, loadLevelTest].forEach(l => l().catch(() => {}));
+    import('./data/starterLoader').then(m => m.loadStarterWords()).catch(() => {});
+  };
+  const ric = (window as any).requestIdleCallback as undefined | ((cb: () => void, o?: { timeout: number }) => void);
+  if (ric) ric(run, { timeout: 6000 });
+  else setTimeout(run, 3000);
+};
+
 const AnnouncementBanner: React.FC<{ text: string }> = ({ text }) => {
   const renderFormatted = (content: string) => {
     const urlRegex = /(https?:\/\/[^\s]+|t\.me\/[^\s]+)/gi;
@@ -88,15 +111,18 @@ const MainScreen: React.FC = () => {
   const [popupTest, setPopupTest] = useState(false);
   const wasNewUser = useRef(!profile.hasCompletedOnboarding); // shu seansda ro'yxatdan o'tayotgan bo'lsa — yangi foydalanuvchi
   const popupDecided = useRef(false);
+  const popupTimer = useRef<number | null>(null);
 
   // Admin pop-upi: ilovaga kirganda BIRINCHI bo'lib chiqadi (boshqa oynalardan oldin)
   useEffect(() => {
     if (popupDecided.current || !adminPopup || !profile.hasCompletedOnboarding) return;
     popupDecided.current = true;
     if (!shouldShowPopup(adminPopup, wasNewUser.current)) return;
-    const id = window.setTimeout(() => { markPopupShown(adminPopup); setPopupOpen(true); }, 500);
-    return () => window.clearTimeout(id);
+    const popup = adminPopup;
+    // Taymer effekt tozalanishida O'CHIRILMAYDI: aks holda 500 ms ichida har qanday qayta chizish uni bekor qilib, pop-up hech chiqmasdi
+    popupTimer.current = window.setTimeout(() => { markPopupShown(popup); setPopupOpen(true); }, 500);
   }, [adminPopup, profile.hasCompletedOnboarding]);
+  useEffect(() => () => { if (popupTimer.current) window.clearTimeout(popupTimer.current); }, []);
 
   const runPopupAction = () => {
     const p = adminPopup;
@@ -198,14 +224,14 @@ const MainScreen: React.FC = () => {
   }
   if (!profile.hasCompletedOnboarding) return <><Onboarding />{welcome && <WelcomePopup onClose={() => setWelcome(false)} />}</>;
 
-  const certificate = certificateView ? <CertificateModal cert={certificateView} onClose={() => showCertificate(null)} /> : null;
+  const certificate = certificateView ? <Suspense fallback={null}><CertificateModal cert={certificateView} onClose={() => showCertificate(null)} /></Suspense> : null;
   const toast = notice ? (
     <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[120] px-4 py-2.5 rounded-xl bg-slate-800 border border-amber-500/40 text-xs font-medium text-white shadow-xl max-w-[92%] text-center">{notice}</div>
   ) : null;
 
-  if (overlay?.type === 'learn') return <><LearnSession />{certificate}{toast}</>;
-  if (overlay?.type === 'game') return <><GameScreen id={overlay.id} />{certificate}{toast}</>;
-  if (overlay?.type === 'survival') return <><SurvivalRun id={overlay.id} />{certificate}{toast}</>;
+  if (overlay?.type === 'learn') return <><Suspense fallback={<div className="min-h-screen bg-[#0B1018]" />}><LearnSession /></Suspense>{certificate}{toast}</>;
+  if (overlay?.type === 'game') return <><Suspense fallback={<div className="min-h-screen bg-[#0B1018]" />}><GameScreen id={overlay.id} /></Suspense>{certificate}{toast}</>;
+  if (overlay?.type === 'survival') return <><Suspense fallback={<div className="min-h-screen bg-[#0B1018]" />}><SurvivalRun id={overlay.id} /></Suspense>{certificate}{toast}</>;
 
   return (
     <div className="min-h-screen bg-[#0B0F17] text-slate-100 flex flex-col justify-between selection:bg-amber-500/20 selection:text-amber-300">
@@ -256,10 +282,12 @@ const MainScreen: React.FC = () => {
         )}
 
         {activeTab === 'home' && <HomeTab />}
-        {activeTab === 'words' && <WordsTab />}
-        {activeTab === 'games' && <GamesTab />}
-        {activeTab === 'leaderboard' && <LeaderboardTab />}
-        {activeTab === 'shop' && <ShopTab />}
+        <Suspense fallback={<div className="py-16 text-center text-xs text-slate-500">Yuklanmoqda…</div>}>
+          {activeTab === 'words' && <WordsTab />}
+          {activeTab === 'games' && <GamesTab />}
+          {activeTab === 'leaderboard' && <LeaderboardTab />}
+          {activeTab === 'shop' && <ShopTab />}
+        </Suspense>
       </div>
       <BottomNav />
       {activeTab !== 'home' && <LofiMini />}
@@ -267,7 +295,7 @@ const MainScreen: React.FC = () => {
       {toast}
 
       {/* Tepa paneldagi sovg'acha bosilganda baraban ochiladi */}
-      {showWheelModal && <LuckyWheel onClose={() => setShowWheelModal(false)} />}
+      {showWheelModal && <Suspense fallback={null}><LuckyWheel onClose={() => setShowWheelModal(false)} /></Suspense>}
 
       {/* Botni baholash oynasi */}
       {showRatingModal && <RatingModal onClose={() => setShowRatingModal(false)} />}
@@ -306,11 +334,13 @@ const MainScreen: React.FC = () => {
       {/* Admin belgilagan kirish pop-upi */}
       {popupOpen && adminPopup && <AdminPopup data={adminPopup} onClose={() => setPopupOpen(false)} onAction={runPopupAction} />}
       {popupTest && (
-        <LevelTest
-          currentLevel={profile.level}
-          onClose={() => setPopupTest(false)}
-          onApply={o => { updateProfile({ level: o.level, placement: { level: o.level, score: o.score, max: o.max, ts: Date.now(), mode: o.mode } }); setPopupTest(false); }}
-        />
+        <Suspense fallback={null}>
+          <LevelTest
+            currentLevel={profile.level}
+            onClose={() => setPopupTest(false)}
+            onApply={o => { updateProfile({ level: o.level, placement: { level: o.level, score: o.score, max: o.max, ts: Date.now(), mode: o.mode } }); setPopupTest(false); }}
+          />
+        </Suspense>
       )}
 
       {/* Streak oynasi: mashq/o'yin tugab, bosh sahifaga qaytilganda ko'rinadi */}
@@ -328,9 +358,14 @@ const MainScreen: React.FC = () => {
 
 export default function App() {
   useLang(); // til almashganda butun interfeys qayta chiziladi
+  useEffect(() => {
+    prefetchScreens();
+  }, []);
   return (
     <AppProvider>
-      <MainScreen />
+      <Suspense fallback={<div className="min-h-screen bg-[#0B1018]" />}>
+        <MainScreen />
+      </Suspense>
       <WeatherFx />
     </AppProvider>
   );

@@ -101,6 +101,10 @@
       ".read": true,
       ".write": false
     },
+    "chatRe": {
+      ".read": true,
+      ".write": false
+    },
     "chatMute": {
       ".read": false,
       ".write": false

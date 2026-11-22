@@ -19,16 +19,19 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { EnglishLevel } from '../types';
+import { WEB_SECRET } from '../services/account';
 import { triggerHaptic, getTelegramUserData } from '../services/telegram';
 import { compressImage, AVATAR_PRESETS, LIMITED_AVATARS, presetValue } from '../services/avatar';
 import { CosAvatar, CosName } from './Cosmetics';
 import { ReferralCard } from './ReferralCard';
 import { useSfx } from '../services/sound';
+import { usePerfPref, setPerfPref, type PerfPref } from '../services/perf';
 import { botSetRemind } from '../services/bot';
 import { Avatar } from './Avatar';
 import { DuelTab } from './DuelTab';
 import { ChallengesTab } from './ChallengesTab';
 import { ChatTab } from './ChatTab';
+import { useChatUnread } from '../services/chat';
 import { Podium, GlowAvatar } from './Podium';
 import { LevelLeagues, LeagueView, LEAGUE_LEVELS, themeOf } from './LevelLeagues';
 import { levelLabel } from '../data/levels';
@@ -47,6 +50,7 @@ export const LeaderboardTab: React.FC = () => {
   const [linkMsg, setLinkMsg] = useState('');
 
   const { pendingDuelCode } = useApp();
+  const chatUnread = useChatUnread();
   const [activeSubTab, setActiveSubTab] = useState<'league' | 'duel' | 'challenge' | 'chat' | 'profile' | 'hall'>(() => {
     let want = '';
     try {
@@ -105,6 +109,7 @@ export const LeaderboardTab: React.FC = () => {
   const [editRemind, setEditRemind] = useState(profile.botRemind !== false);
   const [editAvatar, setEditAvatar] = useState(profile.avatar);
   const [sfxOn, setSfxOn] = useSfx();
+  const [perfPref, perfLite] = usePerfPref();
 
   const tgInfo = getTelegramUserData();
   const tgAvatar = tgInfo.avatar || (isTelegram ? profile.avatar : undefined);
@@ -182,7 +187,7 @@ export const LeaderboardTab: React.FC = () => {
               : 'text-slate-400 hover:text-slate-200'
           }`}
         >
-          💬 Chat
+          💬 Chat{chatUnread > 0 && activeSubTab !== 'chat' ? ` (${chatUnread > 9 ? '9+' : chatUnread})` : ''}
         </button>
         <button
           type="button"
@@ -335,7 +340,7 @@ export const LeaderboardTab: React.FC = () => {
               return (
                 <div
                   key={user.id}
-                  className={`p-3 rounded-xl border flex items-center justify-between gap-3 transition-colors ${
+                  className={`vb-row-cv p-3 rounded-xl border flex items-center justify-between gap-3 transition-colors ${
                     isMe
                       ? 'bg-amber-500/15 border-amber-500/60'
                       : 'bg-[#151C28] border-slate-800/80 hover:bg-[#1B2333]'
@@ -690,6 +695,21 @@ export const LeaderboardTab: React.FC = () => {
               <input type="checkbox" data-nosfx checked={sfxOn} onChange={e => setSfxOn(e.target.checked)} className="accent-amber-500 w-4 h-4" />
             </div>
 
+            {/* Yengil rejim: zaif telefonda qotishni kamaytiradi */}
+            <div className="p-3 rounded-xl bg-[#151C28] border border-slate-800 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs text-slate-300">
+                  <div className="font-semibold">⚡ Yengil rejim</div>
+                  <div className="text-[11px] text-slate-500">{perfLite ? 'Hozir yoqilgan: bezak animatsiyalari o‘chirilgan' : 'Ilova qotsa, yoqing — tezroq ishlaydi'}</div>
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {([['auto', 'Avto'], ['on', 'Yoq'], ['off', 'O‘chir']] as [PerfPref, string][]).map(([k, l]) => (
+                  <button key={k} type="button" data-nosfx onClick={() => setPerfPref(k)} className={`py-1.5 rounded-lg text-[11px] font-bold border transition-colors ${perfPref === k ? 'bg-amber-500 text-slate-950 border-amber-400' : 'bg-[#0E1524] text-slate-300 border-slate-700'}`}>{l}</button>
+                ))}
+              </div>
+            </div>
+
             {/* Hisob sinxronlash (telefon <-> noutbuk) */}
             <div className="p-3 rounded-xl bg-[#151C28] border border-slate-800 space-y-2">
               <div className="text-xs font-bold text-white">{tt("Qurilmalar o'rtasida sinxronlash")}</div>
@@ -702,7 +722,7 @@ export const LeaderboardTab: React.FC = () => {
                     <code className="flex-1 text-[11px] bg-[#0E1524] border border-slate-800 rounded-lg px-2 py-2 text-amber-300 break-all">{accountId}</code>
                     <button type="button" onClick={() => { navigator.clipboard?.writeText(accountId); setLinkMsg('Kod nusxalandi'); }} className="px-3 py-2 rounded-lg bg-slate-800 text-xs font-semibold">{tt("Nusxalash")}</button>
                   </div>
-                  <button type="button" onClick={() => { navigator.clipboard?.writeText(`${window.location.origin}/?link=${accountId}`); setLinkMsg('Havola nusxalandi — uni boshqa qurilmada oching, hisob avtomatik ulanadi'); }} className="w-full py-2 rounded-lg bg-sky-500/15 border border-sky-500/30 text-sky-300 text-xs font-bold">Ulash havolasini nusxalash (eng oson usul)</button>
+                  <button type="button" onClick={() => { navigator.clipboard?.writeText(`${window.location.origin}/?link=${accountId}&k=${WEB_SECRET}`); setLinkMsg('Havola nusxalandi — uni boshqa qurilmada oching, hisob avtomatik ulanadi'); }} className="w-full py-2 rounded-lg bg-sky-500/15 border border-sky-500/30 text-sky-300 text-xs font-bold">Ulash havolasini nusxalash (eng oson usul)</button>
                   <div className="flex gap-2">
                     <input value={linkCode} onChange={e => setLinkCode(e.target.value)} placeholder={tt("Boshqa qurilmadagi kod")} className="flex-1 bg-[#0E1524] border border-slate-800 rounded-lg px-2 py-2 text-xs text-white focus:outline-none focus:border-amber-500" />
                     <button type="button" onClick={() => { if (!linkAccount(linkCode)) setLinkMsg("Kod noto'g'ri"); }} className="px-3 py-2 rounded-lg bg-amber-500 text-slate-950 text-xs font-bold">{tt("Ulash")}</button>

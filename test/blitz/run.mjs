@@ -1,7 +1,7 @@
 import { start, state, reset } from './fakefb.mjs';
 import assert from 'node:assert/strict';
 const { url } = await start();
-process.env.FIREBASE_DB_URL = url; process.env.FIREBASE_DB_SECRET = 's';
+process.env.FIREBASE_DB_URL = url; process.env.FIREBASE_DB_SECRET = 's'; process.env.ALLOW_UNSIGNED_WRITES = '1'; // mahalliy sinov: BOT_TOKEN siz yozishga ruxsat
 const P = new URL('../../server', import.meta.url).pathname;
 const { handler: bq } = await import(P + '/functions/bq.mjs');
 const { handler: dbh } = await import(P + '/functions/db.mjs');

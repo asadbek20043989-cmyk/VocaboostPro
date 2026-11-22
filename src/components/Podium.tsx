@@ -171,9 +171,9 @@ export const Podium: React.FC<{
           return (
             <div key={rank} className={`pd-col pd-r${rank}`}>
               <Medal rank={rank} src={u.avatar} name={u.name} size={rank === 1 ? 66 : 52} au={u.cos?.au} />
-              <span className="pd-plate" style={{ background: m.plate, color: m.plateText }}>
+              <span className={`pd-plate ${u.cos?.ti ? 'pd-plate-2l' : ''}`} style={{ background: m.plate, color: m.plateText }}>
                 {rank === 1 && <span className="pd-plate-ico" aria-hidden>{m.icon}</span>}
-                <span className="pd-plate-name"><CosName name={u.name} cos={u.cos} showTitle className="pd-nm" /></span>
+                <span className="pd-plate-name"><CosName name={u.name} cos={u.cos} showTitle center className="pd-nm" /></span>
               </span>
               {b && b.gold > 0 && <span className="pd-champ">🏆 {champLabel(b)}</span>}
               <span className={`pd-xp ${THEME[rank].cls}`}><span className="pd-xp-star" aria-hidden>★</span>{u.xp.toLocaleString()} XP</span>

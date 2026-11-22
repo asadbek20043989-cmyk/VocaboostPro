@@ -95,7 +95,7 @@ export function stopSpeaking(): void {
 function browserSpeak(text: string, rate: number, my: number): void {
   if (my !== reqId) return; // yangi so'rov chiqib ketgan — eski so'rov xabar chiqarmasin
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('vb:noaudio', { detail: text }));
+    if (typeof window !== 'undefined') (window as unknown as Window).dispatchEvent(new CustomEvent('vb:noaudio', { detail: text }));
     return;
   }
   if (!cachedVoice) loadVoices();

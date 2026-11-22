@@ -10,7 +10,7 @@ import { sfx } from '../services/sound';
 import { botRegister, botSendCertificate, canUseBot } from '../services/bot';
 import { certificateBase64 } from '../services/certificate';
 import { INITIAL_BADGES } from '../data/leaderboardSeed';
-import { STARTER_WORDS } from '../data/starterWords';
+import { peekStarterWords, loadStarterWords } from '../data/starterLoader';
 import { AI_DAILY_LIMIT } from '../services/ai';
 
 // Blitz Duel: kuniga 5 ta o'yin; g'alaba uchun eng ko'pi bilan 6 XP
@@ -377,12 +377,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [today, setToday] = useState(todayKey());
   const [now, setNow] = useState(nowMs());
+  // `now` o'zgarganda butun ilova qayta chizilardi (avval har 10 soniyada). Endi u faqat kerak bo'lganda yangilanadi:
+  // kun almashganda, bonus/qulf/VIP muddati tugaganda yoki 60 soniyadan ko'p o'tganda.
+  const expiriesRef = useRef<number[]>([]);
+  const lastDayRef = useRef(todayKey());
   useEffect(() => {
     const tick = () => {
-      setToday(todayKey());
-      setNow(nowMs());
+      const n = nowMs();
+      const day = todayKey();
+      const dayChanged = day !== lastDayRef.current;
+      lastDayRef.current = day;
+      setToday(day);
+      setNow(prev => (dayChanged || n - prev >= 60000 || n < prev || expiriesRef.current.some(t => t > prev && t <= n) ? n : prev));
     };
-    const id = setInterval(tick, 10000);
+    const id = setInterval(tick, 5000);
     // soat server vaqtiga tuzatilgach, "bugun" ham yangilanadi; ilova qayta ochilganda ham tekshiriladi
     syncClock().then(tick);
     const vis = () => document.visibilityState === 'visible' && tick();
@@ -445,7 +453,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     const us = [
       subscribe('config', setConfig),
-      subscribe('leaderboard', setLeagueRaw, setLeagueLive),
+      subscribe('leaderboard', setLeagueRaw, setLeagueLive, { throttleMs: 3000 }), // reyting: hodisalar 3 s da bir marta birlashtiriladi (qotishning asosiy sababi edi)
       subscribe(`certs/${myId.current}`, setCertsRaw),
     ];
     return () => us.forEach(u => u());
@@ -478,14 +486,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [wordsVersion, !!config]);
 
   // So'zlar banki: bazadagi so'zlar; ular 100 tadan kam bo'lsa, ilovadagi boshlang'ich so'zlar bilan to'ldiriladi
+  // Boshlang'ich so'zlar faqat bazadagi so'zlar yetarli bo'lmaganda kerak — shunda alohida bo'lak sifatida yuklanadi
+  const needStarter = !(cloudWords && cloudWords.length >= MIN_BANK);
+  const [starterWords, setStarterWords] = useState<BankWord[]>(() => peekStarterWords() || []);
+  useEffect(() => {
+    if (!needStarter || starterWords.length) return;
+    let dead = false;
+    loadStarterWords()
+      .then(w => !dead && setStarterWords(w))
+      .catch(() => {
+        /* oflayn va keshda yo'q — keyingi ochilishda qayta uriniladi */
+      });
+    return () => {
+      dead = true;
+    };
+  }, [needStarter, starterWords.length]);
   const mainBank: BankWord[] = useMemo(() => {
     const base = cloudWords || [];
     if (base.length >= MIN_BANK) return base;
     const ids = new Set<string>([...base.map(w => w.id), ...knownIds]);
     const ens = new Set(base.map(w => w.en.toLowerCase()));
-    const extra = STARTER_WORDS.filter(w => !ids.has(w.id) && !ens.has(w.en.toLowerCase())).map(w => ({ ...w, level: normLevel(w.level) }));
+    const extra = starterWords.filter(w => !ids.has(w.id) && !ens.has(w.en.toLowerCase())).map(w => ({ ...w, level: normLevel(w.level) }));
     return [...base, ...extra];
-  }, [cloudWords, knownIds]);
+  }, [cloudWords, knownIds, starterWords]);
   const bankFromCloud = !!(cloudWords && cloudWords.length);
 
   // ---------- lug'at to'plamlari (admin yuklaydi) ----------
@@ -670,7 +693,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const myCosRaw = { fr: profile.frame || '', nf: profile.nameFx || '', nc: profile.nameColor || '', ns: profile.nameSym || '', ti: profile.title || '', vf: (profile.own || []).includes('verified'), rb: profile.rankBadge || '', au: (profile.own || []).includes('aura') ? profile.aura || '' : '', na: (profile.own || []).includes('nameanim') ? profile.nameAnim || '' : '', sp: profile.spotUntil || 0 };
   const myCos = applyOff(myCosRaw, myOff);
-  const leagueUsers: LeaderboardUser[] = (() => {
+  // Reyting ro'yxati: 200+ kishini har qayta chizishda emas, faqat ma'lumot yoki o'z profilim o'zgarganda qayta tuziladi
+  const myCosKey = JSON.stringify([myCosRaw, myOff]);
+  const leagueUsers: LeaderboardUser[] = useMemo(() => {
     const list: LeaderboardUser[] = [];
     let meSeen = false;
     let meHidden = false;
@@ -699,17 +724,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     list.sort((a, b) => b.xp - a.xp);
     return list;
-  })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [leagueRaw, profile.name, profile.avatar, profile.xp, profile.streak, profile.level, myCosKey]);
 
-  const refLeague = leagueUsers.filter(u => (u.refs || 0) > 0).sort((a, b) => (b.refs || 0) - (a.refs || 0) || b.xp - a.xp).map(u => ({ ...u, refs: u.refs || 0 }));
+  const refLeague = useMemo(() => leagueUsers.filter(u => (u.refs || 0) > 0).sort((a, b) => (b.refs || 0) - (a.refs || 0) || b.xp - a.xp).map(u => ({ ...u, refs: u.refs || 0 })), [leagueUsers]);
 
   const announcement =
     config?.announcement && config.announcement.active && config.announcement.text
       ? { text: String(config.announcement.text), active: true }
       : null;
 
-  const adminPopup: AdminPopupCfg | null = (() => {
-    const p = config?.popup;
+  const popupRaw = config?.popup;
+  const adminPopup: AdminPopupCfg | null = useMemo(() => {
+    const p = popupRaw;
     if (!p || !p.active || !p.id || !(p.title || p.text)) return null;
     const g = (k: string) => String(p[k] || '');
     return {
@@ -719,7 +746,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       action: (['none', 'levelTest', 'tab', 'link', 'promo'].includes(p.action) ? p.action : 'none') as AdminPopupCfg['action'],
       target: g('target'), who: p.who === 'old' ? 'old' : 'all', freq: p.freq === 'daily' || p.freq === 'always' ? p.freq : 'once',
     };
-  })();
+  }, [popupRaw]);
 
   const leagueWeek = config?.league && Number(config.league.week) > 0 ? { week: Number(config.league.week), startedAt: Number(config.league.startedAt) || 0 } : null;
 
@@ -1118,6 +1145,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (w.grantSpinsUntil > 0 && t >= w.grantSpinsUntil) w = { ...w, grantSpins: 0, grantSpinsUntil: 0 };
     return w;
   };
+  expiriesRef.current = [profile.boostUntil || 0, wheel.lockedUntil || 0, wheel.proUntil || 0, profile.spotUntil || 0];
   const w = normalizeWheel(wheel, now);
   const lockActive = w.lockedUntil > now;
   const freeSpinsLeft = lockActive ? 0 : Math.max(0, wheelCfg.freeSpins - w.spinsUsed);
@@ -1891,7 +1919,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
     }, 8000);
     return () => clearTimeout(t);
-  }, [profile.xp, savedWords.length, masteredCount, profile.name, shortAvatar, duelRaw, syncReady, now]);
+  }, [profile.xp, savedWords.length, masteredCount, profile.name, shortAvatar, duelRaw, syncReady]);
 
   // ---------- Qo'shimcha avtomatik sertifikatlar ----------
   //   Barqaror (7/14/30 kun streak) · Bilim donosi (daraja tugatildi) · Tezkor (duel g'alabalari) · Mutaxassis (mavzuli to'plam)
@@ -2139,7 +2167,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
     }, 8000);
     return () => clearTimeout(t);
-  }, [profile.xp, savedWords.length, masteredCount, profile.name, shortAvatar, challengesRaw, syncReady, now, srs, packs]);
+  }, [profile.xp, savedWords.length, masteredCount, profile.name, shortAvatar, challengesRaw, syncReady, srs, packs]);
 
   const joinChallenge = async (id: string): Promise<{ ok: boolean; error?: string }> => {
     const c = challengesRaw[id];

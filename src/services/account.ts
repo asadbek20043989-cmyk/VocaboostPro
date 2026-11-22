@@ -4,7 +4,7 @@
 // foydalanadi — shu sabab ma'lumotlar aralashib ketardi. Endi har bir kalit hisob ID siga bog'lanadi ("kalit@tg_123").
 import { getTelegramUserId } from './telegram';
 
-const GLOBAL_KEYS = new Set(['lx_uid_v1', 'lx_dev_v1', 'lx_words_cache_v1', 'lx_packs_cache_v1']);
+const GLOBAL_KEYS = new Set(['lx_uid_v1', 'lx_wsec_v1', 'lx_dev_v1', 'lx_words_cache_v1', 'lx_packs_cache_v1']);
 
 const rawGet = (k: string): string | null => {
   try {
@@ -36,6 +36,9 @@ function computeAccount(): string {
     const lk = new URLSearchParams(window.location.search).get('link');
     if (lk && /^web_[A-Za-z0-9]{3,40}$/.test(lk)) {
       rawSet('lx_uid_v1', JSON.stringify(lk));
+      // Havola sirni ham olib keladi (&k=...): server brauzer hisobiga faqat sirni biladigan qurilmadan yozishga ruxsat beradi
+      const k = new URLSearchParams(window.location.search).get('k');
+      if (k && /^[A-Za-z0-9]{16,64}$/.test(k)) rawSet('lx_wsec_v1', JSON.stringify(k));
       window.history.replaceState(null, '', window.location.pathname);
     }
   } catch {
@@ -56,6 +59,29 @@ function computeAccount(): string {
 
 export const ACCOUNT_ID: string = computeAccount();
 export const isWebAccount = ACCOUNT_ID.startsWith('web_');
+
+/** Brauzer (web_) hisobi siri: tasodifiy, faqat shu qurilmada; Telegram hisoblari uchun bo'sh. */
+function computeWebSecret(): string {
+  if (!ACCOUNT_ID.startsWith('web_')) return '';
+  let sec = '';
+  try {
+    sec = JSON.parse(rawGet('lx_wsec_v1') || '""');
+  } catch {
+    sec = '';
+  }
+  if (!/^[A-Za-z0-9]{16,64}$/.test(sec)) {
+    const a = new Uint8Array(24);
+    try {
+      crypto.getRandomValues(a);
+    } catch {
+      for (let i = 0; i < a.length; i++) a[i] = Math.floor(Math.random() * 256);
+    }
+    sec = Array.from(a, b => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('');
+    rawSet('lx_wsec_v1', JSON.stringify(sec));
+  }
+  return sec;
+}
+export const WEB_SECRET: string = computeWebSecret();
 
 const nsKey = (key: string) => (GLOBAL_KEYS.has(key) ? key : `${key}@${ACCOUNT_ID}`);
 

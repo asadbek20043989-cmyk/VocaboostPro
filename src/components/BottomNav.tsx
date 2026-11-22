@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { triggerHaptic } from '../services/telegram';
 import { t as tt } from '../services/i18n';
+import { startChatWatch, useChatUnread } from '../services/chat';
 import { HomeIcon3D, BrainIcon3D, GameIcon3D, TrophyIcon3D, ShopIcon3D } from './NavIcons';
 
 type Tab = 'home' | 'words' | 'games' | 'leaderboard' | 'shop';
@@ -27,7 +28,9 @@ const ITEMS: { id: Tab; label: string; Icon: React.FC<{ className?: string }> }[
 ];
 
 export const BottomNav: React.FC = () => {
-  const { activeTab, setActiveTab, dueWords } = useApp();
+  const { activeTab, setActiveTab, dueWords, accountId } = useApp();
+  const chatUnread = useChatUnread();
+  useEffect(() => startChatWatch(accountId), [accountId]); // «Sizga javob keldi» belgisini kuzatish (arzon, siyrak so'rov)
   const badges = useNavBadges();
   return (
     <nav aria-label={tt("Pastki navigatsiya")} className="vb-nav fixed bottom-0 left-0 right-0 z-40 pb-safe px-3 pt-2">
@@ -47,6 +50,7 @@ export const BottomNav: React.FC = () => {
               >
                 <span className="relative inline-flex">
                   <Icon className="vb-nav-ico" />
+                  {id === 'leaderboard' && chatUnread > 0 && <span className="vb-nav-count">{chatUnread > 9 ? '9+' : chatUnread}</span>}
                   {id === 'home' && dueWords.length > 0 && <span className="vb-nav-count">{dueWords.length > 99 ? '99+' : dueWords.length}</span>}
                 </span>
                 <span className="vb-nav-label">{tt(label)}</span>

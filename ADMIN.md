@@ -406,10 +406,10 @@ Hamma foydalanuvchi uchun bitta xona. Xabarlarni **faqat server** (`server/funct
 
 **Deploydan oldin majburiy:** `database.rules.json` ni Firebase Console → Realtime Database → Rules ga qayta joylang (yangi tugunlar: `chat` o'qiladi, `chatMute`, `chatLim`, `chatReports` yopiq). Qoidalarsiz chat ochilmaydi.
 
-Himoya: Telegram imzosi (BOT_TOKEN bor bo'lsa faqat tasdiqlangan `tg_` hisob yozadi), ism/daraja ligadan olinadi, sekin rejim (3 s), daqiqada 12 xabar, bir xil matn takrori yo'q, haqorat / havola / @username / telefon filtri (ismlar filtri + Global Blitz «taqiqlangan so'zlar» + chatning o'z ro'yxati), 3 ta shikoyatdan keyin xabar avtomatik yashiriladi.
+Himoya: Telegram imzosi (BOT_TOKEN bor bo'lsa faqat tasdiqlangan `tg_` hisob yozadi), ism/daraja ligadan olinadi, sekin rejim (3 s), daqiqada 12 xabar, bir xil matn takrori yo'q, haqorat / havola / @username / telefon filtri (ismlar filtri + Global Blitz «taqiqlangan so'zlar» + chatning o'z ro'yxati), foydalanuvchi shikoyat qilmaydi — nomaqbul odamni o'zi «Bloklash» qiladi (faqat o'z qurilmasida), moderatsiya admin panelda. Xabarga **javob (reply)** berish mumkin: javob olgan odamga Liga → Chat va pastki «Liga» tugmasida (N) belgisi chiqadi.
 
 Admin → 💬 Umumiy chat: yoqish/o'chirish, limitlar, minimal XP, qoidalar matni, qo'shimcha taqiqlangan so'zlar; shikoyatlar (xabarni o'chirish / qaytarish / foydalanuvchini cheklash); cheklanganlar ro'yxati; so'nggi 200 xabar.
 
-Xarajat: xabar yuborish va shikoyat — 1 ta funksiya chaqiruvi; o'qish — to'g'ridan-to'g'ri Firebase (funksiyasiz). Xona ~80 xabargacha o'zi tozalanadi.
+Xarajat: xabar yuborish (javob ham) — 1 ta funksiya chaqiruvi; «sizga javob keldi» belgisi uchun har ~90 s da `chatRe/<uid>` (juda kichik tugun) o'qiladi; o'qish — to'g'ridan-to'g'ri Firebase (funksiyasiz). Xona ~80 xabargacha o'zi tozalanadi.
 
 Test: `node test/chat/run.mjs` (15 ta test).

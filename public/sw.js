@@ -1,13 +1,13 @@
 // VocaBoost PWA Service Worker — Offline rejim va tezkor kesh
-const CACHE_NAME = 'vocaboost-v5.5.0';
+// Quyidagi kesh nomidagi belgi build paytida (vite.config.ts) har safar yangi qiymatga almashadi — har yangilanishda eski kesh o'zi tozalanadi
+const CACHE_NAME = 'vocaboost-__BUILD_ID__';
 const PRECACHE_URLS = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
   '/favicon.png',
   '/logo.png',
-  '/apple-touch-icon.png',
-  '/starter-words.json'
+  '/apple-touch-icon.png'
 ];
 
 self.addEventListener('install', event => {
@@ -46,15 +46,8 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // Statik aktivlar (rasmlar, shriftlar, skriptlar): Cache First
-  if (
-    url.pathname.startsWith('/assets/') ||
-    url.pathname.startsWith('/icons/') ||
-    url.pathname.endsWith('.png') ||
-    url.pathname.endsWith('.svg') ||
-    url.pathname.endsWith('.woff2') ||
-    url.pathname.endsWith('.json')
-  ) {
+  // Nomida hash bor fayllar (/assets/*) hech qachon o'zgarmaydi: Cache First
+  if (url.pathname.startsWith('/assets/')) {
     event.respondWith(
       caches.match(event.request).then(cached => {
         if (cached) return cached;
@@ -64,7 +57,31 @@ self.addEventListener('fetch', event => {
             caches.open(CACHE_NAME).then(cache => cache.put(event.request, clone));
           }
           return response;
+        });
+      })
+    );
+    return;
+  }
+
+  // Nomi o'zgarmas, lekin mazmuni yangilanishi mumkin bo'lgan fayllar (rasm, json, shrift): Stale-While-Revalidate —
+  // darhol keshdan beriladi, fonda yangisi olinib keyingi safar ishlatiladi (eski fayl abadiy qolib ketmaydi)
+  if (
+    url.pathname.startsWith('/icons/') ||
+    url.pathname.endsWith('.png') ||
+    url.pathname.endsWith('.svg') ||
+    url.pathname.endsWith('.woff2') ||
+    url.pathname.endsWith('.json')
+  ) {
+    event.respondWith(
+      caches.match(event.request).then(cached => {
+        const network = fetch(event.request).then(response => {
+          if (response.status === 200) {
+            const clone = response.clone();
+            caches.open(CACHE_NAME).then(cache => cache.put(event.request, clone));
+          }
+          return response;
         }).catch(() => cached);
+        return cached || network;
       })
     );
     return;

@@ -14,7 +14,8 @@ export const handler = async event => {
   const uid = String(body?.uid || '');
   if (!ID_RE.test(uid)) return json(400, { error: 'Hisob ID xato' });
 
-  if (uid.startsWith('tg_') && process.env.BOT_TOKEN) {
+  if (uid.startsWith('tg_')) {
+    if (!process.env.BOT_TOKEN) return json(503, { error: 'Server sozlanmagan: BOT_TOKEN yo‘q' }); // imzoni tekshirib bo'lmasa — hech kimga sovg'a berilmaydi
     const user = verifyInitData(body.initData, process.env.BOT_TOKEN);
     if (!user || `tg_${user.id}` !== uid) return json(401, { error: 'Telegram imzosi tasdiqlanmadi' });
   }
@@ -41,6 +42,12 @@ export const handler = async event => {
       }
     }
     out.sort((a, b) => (a.id < b.id ? -1 : 1));
+    // Sovg'a XP si reyting chegarasi (db.mjs anti-cheat) uchun qayd etiladi: ilova uni qo'shgach, reytingda darhol ko'rinadi
+    const xpSum = out.filter(g => g.type === 'xp').reduce((a, g) => a + Math.max(0, g.amount), 0);
+    if (xpSum > 0) {
+      const cur = Number(await db('GET', `leaderboard/${uid}/xg`).catch(() => 0)) || 0;
+      await db('PATCH', `leaderboard/${uid}`, { xg: cur + xpSum }).catch(() => {});
+    }
     // Hisoblash vaqtida yangi sovg'a (masalan, yangi do'st) kelgan bo'lishi mumkin — bayroq o'chib ketib, u yo'qolmasin
     if (!more) {
       const left = (await db('GET', `grants/${uid}`).catch(() => null)) || {};

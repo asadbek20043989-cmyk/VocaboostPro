@@ -3,7 +3,7 @@
 //   ADMIN_CODE            — admin panelga kirish kodi
 //   FIREBASE_DB_URL       — https://<project>-default-rtdb.firebaseio.com
 //   FIREBASE_DB_SECRET    — Realtime Database "Database secret" (Project settings > Service accounts > Database secrets)
-import { timingSafeEqual } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { verifyInitData, tgApi, sendMessage, sendPhoto, openAppMarkup, makeStartMarkup, makeCustomButtonsMarkup, cleanStyle, escHtml, siteUrl, issueCertificate, statsFromLb, notifyGift, CERT_TPLS, DEFAULT_START_TEXT, DEFAULT_START_BUTTON, tashkentDay, tashkentNow, cleanSegment, inSegment } from '../lib/tg.mjs';
 
 import { finishWeek } from '../lib/week.mjs';
@@ -50,31 +50,60 @@ export const handler = async event => {
     return json(400, { error: "Noto'g'ri so'rov" });
   }
 
-  const clientIp = event.headers['x-forwarded-for']?.split(',')[0]?.trim() || event.headers['client-ip'] || 'unknown';
+  // Mijoz IP si: Vercel o'zi qo'yadigan sarlavhalar birinchi (mijoz yubora olmaydi), keyin x-forwarded-for
+  const h = event.headers || {};
+  const clientIp = String(h['x-vercel-forwarded-for'] || h['x-real-ip'] || h['x-forwarded-for'] || h['client-ip'] || 'unknown').split(',')[0].trim() || 'unknown';
   const now = Date.now();
   const attempt = loginAttempts.get(clientIp);
 
+  // Urinishlar Firebase'da ham saqlanadi (serverless nusxalari almashsa ham limit nolga tushmasin). Baza ishlamasa — xotiradagi hisob ishlaydi.
+  const lockUrl = `${FIREBASE_DB_URL.replace(/\/$/, '')}/adminLock/${createHash('sha256').update(clientIp).digest('hex').slice(0, 24)}.json?auth=${encodeURIComponent(FIREBASE_DB_SECRET)}`;
+  const lockGet = async () => {
+    try {
+      const r = await fetch(lockUrl);
+      return r.ok ? (await r.json()) || null : null;
+    } catch {
+      return null;
+    }
+  };
+  const lockSet = async v => {
+    try {
+      await fetch(lockUrl, v ? { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(v) } : { method: 'DELETE' });
+    } catch {
+      /* ignore */
+    }
+  };
+
   const PUBLIC_ACTIONS = new Set(['claimPromo', 'submitRating', 'submitSurvey', 'getActiveSurvey', 'track']);
   if (!PUBLIC_ACTIONS.has(body.action)) {
-    if (attempt && attempt.lockedUntil > now) {
-      const minsLeft = Math.ceil((attempt.lockedUntil - now) / 60000);
+    const rec = await lockGet();
+    const lockedUntil = Math.max(Number(rec?.u) || 0, attempt?.lockedUntil || 0);
+    if (lockedUntil > now) {
+      const minsLeft = Math.ceil((lockedUntil - now) / 60000);
       return json(429, { error: `Ko'p xato urinishlar! Iltimos, ${minsLeft} daqiqadan so'ng qayta urinib ko'ring.` });
     }
 
     if (!safeEq(body.code || '', ADMIN_CODE)) {
-      const curCount = (attempt?.count || 0) + 1;
+      // Hisoblagich 1 soatdan keyin nolga tushadi; takroriy bloklashlar esa uzayib boradi (15 daqiqa → 1 soat → 6 soat → 24 soat)
+      const fresh = rec && now - (Number(rec.t) || 0) < 3600 * 1000;
+      const curCount = Math.max(fresh ? Number(rec.c) || 0 : 0, attempt?.count || 0) + 1;
+      const strikes = Number(rec?.s) || 0;
       if (curCount >= 5) {
-        loginAttempts.set(clientIp, { count: curCount, lockedUntil: now + 15 * 60 * 1000 });
-        return json(429, { error: "Xavfsizlik: 5 marta xato kod kiritildi. Tizim 15 daqiqaga bloklandi." });
-      } else {
-        loginAttempts.set(clientIp, { count: curCount, lockedUntil: 0 });
+        const mins = [15, 60, 360, 1440][Math.min(strikes, 3)];
+        const until = now + mins * 60 * 1000;
+        loginAttempts.set(clientIp, { count: 0, lockedUntil: until });
+        await lockSet({ c: 0, u: until, s: strikes + 1, t: now });
+        return json(429, { error: `Xavfsizlik: 5 marta xato kod kiritildi. Tizim ${mins >= 60 ? mins / 60 + ' soatga' : mins + ' daqiqaga'} bloklandi.` });
       }
+      loginAttempts.set(clientIp, { count: curCount, lockedUntil: 0 });
+      await lockSet({ c: curCount, u: 0, s: strikes, t: now });
       await new Promise(r => setTimeout(r, 1000));
       return json(401, { error: `Admin kodi noto'g'ri (${5 - curCount} ta urinish qoldi)` });
     }
 
     // To'g'ri kod kiritilganda hisoblagichni tozalaymiz
     loginAttempts.delete(clientIp);
+    if (rec) await lockSet(null);
   }
 
   const DB = FIREBASE_DB_URL.replace(/\/$/, '');

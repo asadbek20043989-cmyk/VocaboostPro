@@ -610,6 +610,10 @@ html.light .keep-dark [class*="text-orange-200"], html.light .keep-dark [class*=
 .pd-plate { position: relative; z-index: 3; margin-top: -9px; max-width: 128%; display: inline-flex; align-items: center; gap: 3px; padding: 3px 8px 3px 4px; border-radius: 9999px; font-size: 10.5px; font-weight: 900; line-height: 1.15;
   border: 1px solid rgb(255 255 255 / .38); box-shadow: 0 4px 12px rgb(0 0 0 / .45), inset 0 1px 0 rgb(255 255 255 / .35); backdrop-filter: blur(4px); }
 .pd-r1 .pd-plate { font-size: 12.5px; padding: 4px 11px 4px 6px; }
+.pd-plate.pd-plate-2l { padding: 3px 10px; border-radius: 16px; text-align: center; justify-content: center; }
+.pd-r1 .pd-plate.pd-plate-2l { padding: 4px 13px; }
+.pd-plate-2l .pd-plate-name { text-align: center; }
+.pd-plate-2l .pd-plate-name .text-\[10px\] { font-size: 9px; letter-spacing: .02em; opacity: .85; line-height: 1.2; margin-top: 1px; }
 .pd-plate-ico { font-size: 12px; line-height: 1; flex: none; }
 .pd-plate-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
 .pd-plate-name, .pd-plate-name * { color: inherit; }
@@ -768,14 +772,14 @@ html.light .vb-sv-ticket { color:#92400E; }
    ===================================================================== */
 .vb-lg-row { display:flex; gap:8px; overflow-x:auto; padding-top:10px; padding-bottom:4px; scrollbar-width:none; scroll-snap-type:x proximity; }
 .vb-lg-row::-webkit-scrollbar { display:none; }
-.vb-lg-card { position:relative; flex:none; scroll-snap-align:start; width:62px; padding:9px 4px 7px; border-radius:18px; display:flex; flex-direction:column; align-items:center; gap:2px; color:#94A3B8; background:linear-gradient(180deg,#161E2D,#0F1521); border:1px solid rgb(255 255 255 / .08); transition:transform .2s, box-shadow .2s, border-color .2s; }
+.vb-lg-card { position:relative; flex:none; scroll-snap-align:start; width:62px; padding:11px 4px 10px; border-radius:18px; display:flex; flex-direction:column; align-items:center; gap:2px; color:#94A3B8; background:linear-gradient(180deg,#161E2D,#0F1521); border:1px solid rgb(255 255 255 / .08); transition:transform .2s, box-shadow .2s, border-color .2s; }
 .vb-lg-card:active { transform:scale(.94); }
 .vb-lg-ico { font-size:21px; line-height:1; height:24px; display:flex; align-items:center; color:var(--c1); filter:saturate(1.15) drop-shadow(0 0 6px color-mix(in srgb, var(--c1) 55%, transparent)); transition:filter .2s; } /* emojilar to'liq rangda; «Barcha» globusi daraja rangida */
 .vb-lg-code { font-size:13px; font-weight:900; letter-spacing:.02em; color:#CBD5E1; }
 .vb-lg-cnt { display:inline-flex; align-items:center; gap:2px; font-size:10px; font-weight:700; color:#64748B; }
 .vb-lg-card.is-on { color:#fff; background:linear-gradient(160deg,var(--c1),var(--c2)); border-color:var(--c1); transform:translateY(-3px); box-shadow:0 8px 20px color-mix(in srgb, var(--c1) 45%, transparent); }
 .vb-lg-card.is-on .vb-lg-ico { color:#fff; filter:drop-shadow(0 2px 4px rgb(0 0 0 / .3)); }
-.vb-lg-card.is-on .vb-lg-code, .vb-lg-card.is-on .vb-lg-cnt { color:#fff; }
+.vb-lg-card.is-on .vb-lg-code { color:#fff; }
 .vb-lg-me { position:absolute; top:-8px; left:50%; transform:translateX(-50%); font-size:8.5px; font-weight:900; letter-spacing:.08em; color:#0B0F17; background:#FBBF24; padding:1px 6px; border-radius:99px; box-shadow:0 2px 8px rgb(251 191 36 / .5); }
 .vb-lg-hero { position:relative; overflow:hidden; padding:14px; border-radius:24px; background:linear-gradient(135deg,var(--c1),var(--c2)); box-shadow:0 12px 28px color-mix(in srgb, var(--c2) 45%, transparent); animation:vb-lg-in .35s ease-out; }
 .vb-lg-hero::after { content:''; position:absolute; inset:0; background:radial-gradient(circle at 85% 0%, rgb(255 255 255 / .28), transparent 55%); pointer-events:none; }
@@ -813,3 +817,47 @@ html.light .vb-lg-card:not(.is-on) .vb-lg-code { color:#334155; }
 .gb-toast-in { animation: gb-toast-in 0.3s cubic-bezier(0.16, 1, 0.3, 1) both; }
 .gb-toast-bar { transform-origin: left center; animation: gb-toast-bar 10s linear forwards; } /* 10 s = GB_TOAST_MS (globalBlitz.ts) */
 @media (prefers-reduced-motion: reduce) { .gb-toast-in { animation: none; } }
+
+/* ===== Yengil rejim (Sozlamalar → «Yengil rejim» yoki avtomatik): bezak animatsiyalari, blur va soyalar o'chiriladi — zaif telefonda qotmaydi ===== */
+html.vb-lite .lw-emoji,
+html.vb-lite .lw-rays,
+html.vb-lite .lw-glow,
+html.vb-lite .lw-bulb,
+html.vb-lite .sp-flame,
+html.vb-lite .pd-halo,
+html.vb-lite .pd-ring,
+html.vb-lite .pd-crown,
+html.vb-lite .pd-spark,
+html.vb-lite .pd-base::after,
+html.vb-lite .vb-frame,
+html.vb-lite .vb-fx-rainbow,
+html.vb-lite .vb-fx-gold,
+html.vb-lite .pd-wrap::after,
+html.vb-lite .vb-aura,
+html.vb-lite .vb-spark,
+html.vb-lite .vb-twinkle,
+html.vb-lite .vb-na-typing,
+html.vb-lite .vb-na-underline,
+html.vb-lite .vb-na-gradient,
+html.vb-lite .vb-na-pulse,
+html.vb-lite .vb-spot-row,
+html.vb-lite .vb-banner,
+html.vb-lite .vb-wl-ring,
+html.vb-lite .vb-tagbadge-pulse,
+html.vb-lite .vb-hbtn::after,
+html.vb-lite .vb-verified,
+html.vb-lite .vb-premium-tab::after,
+html.vb-lite .pd-star,
+html.vb-lite .pd-block-shine,
+html.vb-lite .vb-ptick,
+html.vb-lite .vb-ptick-shine,
+html.vb-lite .fd-vs,
+html.vb-lite .vip-chip-locked::after { animation: none !important; }
+html.vb-lite .pd-halo { display: none !important; }
+html.vb-lite .pd-star, html.vb-lite .pd-crown, html.vb-lite .vb-fx-rainbow, html.vb-lite .vb-fx-gold, html.vb-lite .vb-ptick, html.vb-lite .vb-verified { filter: none !important; }
+html.vb-lite .vb-aura { box-shadow: 0 0 10px 2px rgb(var(--au) / .5) !important; }
+html.vb-lite [class*="backdrop-blur"], html.vb-lite .vb-nav, html.vb-lite .vb-nav-pill, html.vb-lite .pd-plate { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+html.vb-lite .blur-2xl, html.vb-lite .blur-xl, html.vb-lite .blur-3xl { filter: none !important; opacity: .5; }
+
+/* Uzun ro'yxatlarda ekrandan tashqaridagi qatorlar chizilmaydi */
+.vb-row-cv { content-visibility: auto; contain-intrinsic-size: auto 64px; }

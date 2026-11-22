@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { defineConfig } from 'vite';
+import fs from 'fs';
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 
@@ -11,6 +12,19 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
+      {
+        // Service worker kesh nomiga build vaqtini yozadi: har yangi deployda eski kesh avtomatik almashadi
+        name: 'sw-build-id',
+        apply: 'build' as const,
+        closeBundle() {
+          const f = path.join(rootDir, 'dist', 'sw.js');
+          try {
+            fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(/__BUILD_ID__/g, Date.now().toString(36)));
+          } catch {
+            /* dist/sw.js yo'q bo'lsa — e'tiborsiz */
+          }
+        },
+      },
       {
         // og:image uchun to'liq manzil (Vercel build paytida domen beradi)
         name: 'site-url',

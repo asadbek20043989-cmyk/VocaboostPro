@@ -17,7 +17,8 @@ export const handler = async event => {
   const uid = String(body.uid || '');
   if (!ID_RE.test(uid)) return json(400, { error: 'Hisob ID xato' });
   let tgUser = null;
-  if (uid.startsWith('tg_') && process.env.BOT_TOKEN) {
+  if (uid.startsWith('tg_')) {
+    if (!process.env.BOT_TOKEN) return json(503, { error: 'Server sozlanmagan: BOT_TOKEN yo‘q' });
     tgUser = verifyInitData(body.initData, process.env.BOT_TOKEN);
     if (!tgUser || `tg_${tgUser.id}` !== uid) return json(401, { error: 'Telegram imzosi tasdiqlanmadi' });
   }

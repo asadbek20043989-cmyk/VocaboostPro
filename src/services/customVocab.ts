@@ -1,13 +1,21 @@
 import { BankWord, EnglishLevel, WordTrack } from '../types';
-import { STARTER_WORDS } from '../data/starterWords';
+import { peekStarterWords, loadStarterWords } from '../data/starterLoader';
 
 // Tezkori qidiruv uchun lug'at xaritasi
 let lookupMap: Map<string, BankWord> | null = null;
 
+const EMPTY_MAP = new Map<string, BankWord>();
+
 function getLookupMap(): Map<string, BankWord> {
   if (!lookupMap) {
+    const starter = peekStarterWords();
+    if (!starter) {
+      // Boshlang'ich so'zlar hali yuklanmagan: fonda yuklaymiz, hozircha bo'sh xarita (keyingi qidiruvda tayyor bo'ladi)
+      loadStarterWords().catch(() => {});
+      return EMPTY_MAP;
+    }
     lookupMap = new Map();
-    for (const w of STARTER_WORDS) {
+    for (const w of starter) {
       const key = w.en.trim().toLowerCase();
       if (!lookupMap.has(key)) {
         lookupMap.set(key, w);

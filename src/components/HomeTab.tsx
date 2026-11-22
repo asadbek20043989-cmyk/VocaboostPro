@@ -12,6 +12,7 @@ import { openGlobalBlitz, useGbWaiters } from '../services/globalBlitz';
 import { WaitingLine } from './GlobalBlitz';
 import { LevelPicker } from './LevelPicker';
 import { WordMap } from './WordMap';
+import { TopicsArchive } from './TopicsArchive';
 import { VocabStory } from './Learning';
 import { nowMs, todayKey, addDays, dayDiff } from '../services/time';
 import { t as tt } from '../services/i18n';
@@ -173,12 +174,13 @@ export const HomeTab: React.FC = () => {
   const todayK = todayKey();
   const topics = packs.filter(p => p.kind === 'topic' && p.date && p.date <= todayK).sort((a, b) => b.date.localeCompare(a.date));
   const topicToday = topics.find(p => p.date === todayK);
-  const topicPast = topics.filter(p => p !== topicToday).slice(0, 6);
+  const topicPast = topics.filter(p => p !== topicToday);
   const openEquip = () => { triggerHaptic('selection'); try { sessionStorage.setItem('vb_open_equip', '1'); } catch { /* ignore */ } setActiveTab('shop'); };
   const activeDuels = duels.filter(d => d.endsAt > nowMs()).length;
   const [showWheel, setShowWheel] = useState(false);
   const [showLevel, setShowLevel] = useState(false);
   const [showMap, setShowMap] = useState(false);
+  const [showTopics, setShowTopics] = useState(false);
   const [showStory, setShowStory] = useState(false);
 
   const total = Math.max(bank.length, 1);
@@ -384,23 +386,14 @@ export const HomeTab: React.FC = () => {
           <div className="rounded-2xl bg-[#151C28] border border-dashed border-slate-700 p-4 text-center text-xs text-slate-400">{tt("Bugungi maxsus mavzu tez orada e'lon qilinadi ✨")}</div>
         )}
         {topicPast.length > 0 && (
-          <div className="space-y-2">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 pt-1">{tt("Oldingi mavzular")}</div>
-            {topicPast.map(p => {
-              const pr = packProgress(p);
-              return (
-                <button key={p.id} type="button" onClick={() => { triggerHaptic('selection'); openLearn(p.id); }} className="w-full text-left flex items-center gap-3 p-3 rounded-2xl bg-[#151C28] border border-slate-800 active:scale-[0.98] transition-all">
-                  <div className="w-10 h-10 rounded-xl bg-cyan-500/15 text-cyan-400 flex items-center justify-center shrink-0"><BookMarked className="w-5 h-5" /></div>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-sm font-semibold text-white truncate">{p.title}</div>
-                    <div className="mt-1 h-1.5 rounded-full bg-slate-800 overflow-hidden"><div className="h-full bg-cyan-400" style={{ width: `${Math.round((pr.learned / Math.max(1, pr.total)) * 100)}%` }} /></div>
-                    <div className="text-[10px] text-slate-400 mt-0.5">{p.date.split('-').reverse().join('.')} · {pr.learned} / {pr.total} so&apos;z</div>
-                  </div>
-                  <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
-                </button>
-              );
-            })}
-          </div>
+          <button type="button" onClick={() => { triggerHaptic('selection'); setShowTopics(true); }} className="w-full text-left flex items-center gap-3 p-3 rounded-2xl bg-[#151C28] border border-slate-800 active:scale-[0.98] transition-all">
+            <div className="w-10 h-10 rounded-xl bg-cyan-500/15 text-cyan-400 flex items-center justify-center shrink-0"><BookMarked className="w-5 h-5" /></div>
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-semibold text-white">{tt("Oldingi mavzular")}</div>
+              <div className="text-[11px] text-slate-400">{topics.length - (topicToday ? 1 : 0)} ta mavzu · hammasi bir joyda</div>
+            </div>
+            <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
+          </button>
         )}
       </section>
 
@@ -593,6 +586,7 @@ export const HomeTab: React.FC = () => {
 
       {showWheel && <LuckyWheel onClose={() => setShowWheel(false)} />}
       {showMap && <WordMap onClose={() => setShowMap(false)} />}
+      {showTopics && <TopicsArchive onClose={() => setShowTopics(false)} onPick={id => { setShowTopics(false); openLearn(id); }} />}
       {showStory && <VocabStory words={savedWords} onClose={() => setShowStory(false)} />}
     </div>
   );

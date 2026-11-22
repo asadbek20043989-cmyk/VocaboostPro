@@ -1,5 +1,5 @@
 import { getTelegramWebApp } from './telegram';
-import { ACCOUNT_ID } from './account';
+import { ACCOUNT_ID, WEB_SECRET } from './account';
 
 // Firebase Realtime Database REST + Server-Sent Events (SDK shart emas).
 // .env: VITE_FIREBASE_DB_URL=https://<project>-default-rtdb.firebaseio.com
@@ -19,6 +19,10 @@ export const realtimeEnabled = !!DB;
 // Netlify kreditini tejash: proksi (Netlify funksiyasi) orqali o'qish kamdan-kam va sekin bo'lishi kerak.
 // VITE_DB_PROXY_READS=0 bo'lsa — o'qish faqat to'g'ridan-to'g'ri Firebase'dan (Netlify'ga umuman tegmaydi).
 const PROXY_READS: boolean = String((import.meta as any).env?.VITE_DB_PROXY_READS ?? '1') !== '0';
+// Ixtiyoriy maxfiylik rejimi: VITE_STATE_VIA_PROXY=1 bo'lsa state/<uid> (butun progress) faqat imzolangan server so'rovi orqali o'qiladi
+// (jonli SSE o'rniga ~60 soniyada bir so'rov). Serverda STATE_PRIVATE=1 va Firebase qoidalarida state ning ".read" i false bo'lishi kerak.
+const STATE_VIA_PROXY: boolean = String((import.meta as any).env?.VITE_STATE_VIA_PROXY ?? '0') === '1';
+const isPrivateState = (path: string) => STATE_VIA_PROXY && path.startsWith('state/');
 const PROXY_POLL_MS = 60000; // proksi rejimida so'rov oralig'i (avval 5 soniya edi)
 const DIRECT_POLL_MS = 20000; // SSE ishlamasa, to'g'ridan-to'g'ri so'rov oralig'i (avval 6 soniya)
 
@@ -59,13 +63,15 @@ const urlFor = (m: Mode, path: string) => (m === 'direct' ? `${DB}/${path}.json`
 async function http(method: string, path: string, body?: string, keepalive = false): Promise<Response | null> {
   if (!DB) return null;
   const isWrite = method !== 'GET';
-  const order: Mode[] = isWrite ? ['proxy'] : !PROXY_READS ? ['direct'] : mode === 'proxy' ? ['proxy', 'direct'] : ['direct', 'proxy'];
+  const forcedProxy = !isWrite && isPrivateState(path);
+  const order: Mode[] = isWrite || forcedProxy ? ['proxy'] : !PROXY_READS ? ['direct'] : mode === 'proxy' ? ['proxy', 'direct'] : ['direct', 'proxy'];
 
   const initData = getTelegramWebApp()?.initData || '';
   const headers: Record<string, string> = {
     ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
     ...(initData ? { 'x-telegram-init-data': initData } : {}),
     'x-account-id': ACCOUNT_ID,
+    ...(WEB_SECRET ? { 'x-web-secret': WEB_SECRET } : {}),
   };
 
   for (const m of order) {
@@ -82,7 +88,7 @@ async function http(method: string, path: string, body?: string, keepalive = fal
       });
       clearTimeout(timer);
       if (m === 'proxy' && r.status === 404) continue;
-      if (!isWrite) {
+      if (!isWrite && !forcedProxy) {
         if (m !== mode) setMode(m);
         else if (m === 'direct') modeSince = Date.now();
       }
@@ -98,7 +104,7 @@ async function http(method: string, path: string, body?: string, keepalive = fal
  * Yo'l bo'yicha jonli obuna.
  * onStatus(true) — ma'lumot kelmoqda; onStatus(false) — hozircha ulanib bo'lmayapti.
  */
-export function subscribe(path: string, cb: (value: any) => void, onStatus?: (live: boolean) => void): () => void {
+export function subscribe(path: string, cb: (value: any) => void, onStatus?: (live: boolean) => void, opts?: { throttleMs?: number }): () => void {
   if (!DB) {
     cb(null);
     return () => {};
@@ -114,13 +120,32 @@ export function subscribe(path: string, cb: (value: any) => void, onStatus?: (li
   let sseGotPut = false;
   let lastPoll = 0;
   let polling = false;
+  const forceProxy = isPrivateState(path); // maxfiy state: SSE yo'q, faqat imzolangan proksi so'rovi
 
   const setLive = (v: boolean) => {
     if (live === v) return;
     live = v;
     onStatus?.(v);
   };
-  const emit = () => cb(state == null ? null : JSON.parse(JSON.stringify(state)));
+  // Ko'p o'zgaradigan katta tugunlar (reyting) uchun: har hodisada butun daraxtni nusxalab, butun ilovani qayta chizish qotishga olib kelardi.
+  // throttleMs berilsa, hodisalar birlashtiriladi: birinchisi darhol, keyingilari eng ko'pi bilan har throttleMs da bir marta yetkaziladi.
+  const gap = Math.max(0, opts?.throttleMs || 0);
+  let lastEmit = 0;
+  let emitTimer: ReturnType<typeof setTimeout> | null = null;
+  const emitNow = () => {
+    lastEmit = Date.now();
+    cb(state == null ? null : JSON.parse(JSON.stringify(state)));
+  };
+  const emit = () => {
+    if (!gap) return emitNow();
+    const wait = lastEmit + gap - Date.now();
+    if (wait <= 0 && !emitTimer) return emitNow();
+    if (emitTimer) return;
+    emitTimer = setTimeout(() => {
+      emitTimer = null;
+      if (!closed) emitNow();
+    }, Math.max(50, wait));
+  };
 
   const setAt = (p: string, data: any) => {
     const parts = p.split('/').filter(Boolean);
@@ -167,7 +192,7 @@ export function subscribe(path: string, cb: (value: any) => void, onStatus?: (li
   };
 
   const openSse = () => {
-    if (closed || mode === 'proxy') return;
+    if (closed || mode === 'proxy' || forceProxy) return;
     closeSse();
     sseGotPut = false;
     sseOpenedAt = Date.now();
@@ -214,7 +239,7 @@ export function subscribe(path: string, cb: (value: any) => void, onStatus?: (li
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
     const now = Date.now();
     const sseHealthy = !!es && es.readyState === 1 && sseGotPut && now - sseLast < 45000;
-    if (mode === 'proxy') {
+    if (mode === 'proxy' || forceProxy) {
       closeSse();
       if (now - lastPoll >= PROXY_POLL_MS) pollOnce();
       return;
@@ -235,7 +260,7 @@ export function subscribe(path: string, cb: (value: any) => void, onStatus?: (li
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
     pollOnce();
     const stale = Date.now() - sseLast > 25000;
-    if (mode === 'direct' && (stale || !es || es.readyState === 2)) openSse();
+    if (mode === 'direct' && !forceProxy && (stale || !es || es.readyState === 2)) openSse();
   };
   document.addEventListener('visibilitychange', wake);
   window.addEventListener('online', wake);
@@ -249,6 +274,7 @@ export function subscribe(path: string, cb: (value: any) => void, onStatus?: (li
   return () => {
     closed = true;
     closeSse();
+    if (emitTimer) clearTimeout(emitTimer);
     clearInterval(timer);
     document.removeEventListener('visibilitychange', wake);
     window.removeEventListener('online', wake);

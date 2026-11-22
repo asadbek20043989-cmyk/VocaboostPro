@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Users, Globe2 } from 'lucide-react';
+import { Globe2 } from 'lucide-react';
 import type { EnglishLevel, LeaderboardUser } from '../types';
 import { triggerHaptic } from '../services/telegram';
 
@@ -63,7 +63,6 @@ export const LevelLeagues: React.FC<Props> = ({ users, view, onView, myLevel }) 
               {mine && <span className="vb-lg-me">SIZ</span>}
               <span className="vb-lg-ico">{v === 'all' ? <Globe2 className="w-4 h-4" /> : t.icon}</span>
               <span className="vb-lg-code">{v === 'all' ? 'Barcha' : v}</span>
-              <span className="vb-lg-cnt"><Users className="w-2.5 h-2.5" />{stats[v].count}</span>
             </button>
           );
         })}

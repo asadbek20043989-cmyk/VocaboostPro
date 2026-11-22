@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 const { url } = await start();
 process.env.FIREBASE_DB_URL = url; process.env.FIREBASE_DB_SECRET = 's';
-delete process.env.BOT_TOKEN;
+delete process.env.BOT_TOKEN; process.env.ALLOW_UNSIGNED_WRITES = '1'; // mahalliy sinov: imzosiz yozish (db.mjs sukut bo'yicha BOT_TOKEN siz yozmaydi)
 const P = new URL('../../server', import.meta.url).pathname;
 const { handler, isBadText, tidyText, cleanChatCfg } = await import(P + '/functions/chat.mjs');
 const { handler: dbh } = await import(P + '/functions/db.mjs');
@@ -82,19 +82,43 @@ await t('tozalash: xona chegaradan oshmaydi (keep)', async () => {
   assert.ok(left.some(m => m.text === 'yangi 4') && !left.some(m => m.text === 'eski 0'));
 });
 
-// ---------- shikoyat ----------
-await t('shikoyat: 3 ta turli foydalanuvchidan keyin xabar yashiriladi; takroriy shikoyat hisoblanmaydi', async () => {
-  const r = await send('tg_1', 'Shubhali xabar'); const id = r.msg.id;
-  const rep = u => call({ action: 'report', uid: u, id });
-  assert.equal((await rep('tg_2')).hidden, false);
-  assert.equal((await rep('tg_2')).hidden, false); // takror
-  assert.equal(state().chatReports[id].n, 1);
-  assert.equal((await rep('tg_3')).hidden, false);
-  assert.equal((await rep('tg_4')).hidden, true);
-  assert.equal(state().chat.general[id].hidden, true);
-  assert.equal(state().chatReports[id].text, 'Shubhali xabar');
-  assert.equal((await rep('tg_1')).status, 400); // o'z xabariga
-  assert.equal((await call({ action: 'report', uid: 'tg_2', id: 'topilmagan1' })).status, 404);
+// ---------- javob (reply) ----------
+await t('javob: asl xabar nusxasi biriktiriladi, egasiga chatRe belgisi yoziladi', async () => {
+  await put('config/chat', { slowSec: 0 });
+  const a = await send('tg_1', 'Bu mening savolim: ' + 'x'.repeat(120));
+  const r = await send('tg_2', 'Javobim shu', { reply: a.msg.id });
+  assert.equal(r.status, 200);
+  assert.equal(r.msg.re.id, a.msg.id); assert.equal(r.msg.re.uid, 'tg_1'); assert.equal(r.msg.re.name, 'Ali'); assert.equal(r.msg.re.text.length, 80);
+  assert.equal(state().chat.general[r.msg.id].re.id, a.msg.id);
+  assert.equal(typeof state().chatRe.tg_1[r.msg.id], 'number');
+});
+await t('javob: o‘z xabariga javob — belgi yozilmaydi; mavjud bo‘lmagan/yashirin xabarga javob — 404', async () => {
+  await put('config/chat', { slowSec: 0 });
+  const a = await send('tg_1', 'birinchi xabar');
+  const r = await send('tg_1', 'o‘zimga javob', { reply: a.msg.id });
+  assert.equal(r.status, 200); assert.equal(state().chatRe, undefined);
+  assert.equal((await send('tg_2', 'salom', { reply: 'topilmagan1' })).status, 404);
+  assert.equal((await send('tg_2', 'salom', { reply: '../x' })).status, 400);
+  await put(`chat/general/${a.msg.id}/hidden`, true);
+  assert.equal((await send('tg_2', 'salom', { reply: a.msg.id })).status, 404);
+});
+await t('shikoyat endi yo‘q: report amali xabar sifatida o‘tmaydi', async () => {
+  const a = await send('tg_1', 'oddiy');
+  await fetch(`${url}/leaderboard/tg_2/xp.json`, { method: 'PUT', body: '150' });
+  const r = await call({ action: 'report', uid: 'tg_2', id: a.msg.id });
+  assert.equal(r.status, 400); // text yo'q — oddiy yuborish qoidasi ishlaydi
+  assert.equal(state().chatReports, undefined);
+});
+await t('db proksi: chatRe ga yozib bo‘lmaydi, o‘qish ishlaydi', async () => {
+  const w = await dbh({ httpMethod: 'PUT', headers: {}, queryStringParameters: { p: 'chatRe/tg_1/tx' }, body: '1' });
+  assert.equal(w.statusCode, 403);
+  const r = await dbh({ httpMethod: 'GET', headers: {}, queryStringParameters: { p: 'chatRe/tg_1' } });
+  assert.equal(r.statusCode, 200);
+});
+await t('tezlik: parallel so‘rovlar sekin rejimni aylanib o‘tolmaydi (atomik band qilish)', async () => {
+  const rs = await Promise.all(Array.from({ length: 8 }, (_, i) => send('tg_1', 'parallel ' + i)));
+  assert.equal(rs.filter(r => r.status === 200).length, 1, JSON.stringify(rs.map(r => r.status)));
+  assert.equal(msgs().length, 1);
 });
 
 // ---------- Telegram imzosi ----------

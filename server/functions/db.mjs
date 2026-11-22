@@ -2,10 +2,50 @@
 // Barcha yozish va o'chirish amallari server siri (FIREBASE_DB_SECRET) orqali va
 // Telegram initData imzosi tasdiqlangandan so'ng amalga oshiriladi.
 // Begona shaxslar boshqa foydalanuvchilarning hisoblarini o'chira yoki soxtalashtira olmaydi.
+import { createHash } from 'node:crypto';
 import { verifyInitData } from '../lib/tg.mjs';
 
-const ALLOWED = /^(leaderboard|state|duels|bduels|bq|bweek|challenges|config|certs|words|packs|hall|chat)(\/[A-Za-z0-9_\-:.@+]{1,200}){0,6}$/;
+const ALLOWED = /^(leaderboard|state|duels|bduels|bq|bweek|challenges|config|certs|words|packs|hall|chat|chatRe)(\/[A-Za-z0-9_\-:.@+]{1,200}){0,6}$/;
 const MAX_BODY = 300 * 1024;
+
+// ---- Reyting (leaderboard) anti-cheat chegaralari ----
+// XP mijozdan keladi, shuning uchun yangi qiymat avvalgisidan ma'lum tezlikdan ko'p oshib ketmaydi (oshsa — qirqiladi, rad etilmaydi).
+const XP_BURST = 2500; // bir yozishda ruxsat etilgan "zaxira"
+const XP_PER_HOUR = 1000; // barqaror o'sish tezligi (soatiga XP)
+const XP_MAX_HOURS = 24 * 7; // uzoq oflayn ishlagan foydalanuvchi uchun hisoblanadigan eng ko'p vaqt
+const XP_FIRST = 5000; // reytingda yozuvi yo'q hisobning birinchi yozuvi uchun eng ko'p XP
+const STREAK_FIRST = 1000;
+const NUM_LIMITS = { learned: 100000, mastered: 100000, co: 1000000000, sv: 1000, wpd: 500 };
+// Faqat server/admin yozadigan maydonlar — ilova ularni yoza olmaydi (aks holda admin cheklovini o'zi bekor qilib yuborardi)
+const SERVER_OWNED = ['off', 'adj', 'adjV', 'refs', 'hasGrant', 'hidden', 'deleted', 'sxt', 'sxa', 'xg', 'sxg'];
+
+// ---- Brauzer (web_) hisoblari: birinchi yozgan egasi bo'ladi (TOFU). Sir qurilmada saqlanadi, bazada faqat xesh turadi ----
+const webOk = new Map();
+async function webAuthOk(base, dbSecret, uid, webSecret) {
+  if (process.env.WEB_ACCOUNT_AUTH === 'off' || !dbSecret) return true;
+  if (!/^[A-Za-z0-9]{16,64}$/.test(String(webSecret || ''))) return false;
+  const h = createHash('sha256').update(`${uid}:${webSecret}`).digest('hex');
+  const c = webOk.get(uid);
+  if (c && c.h === h && Date.now() - c.t < 5 * 60 * 1000) return true;
+  const url = `${base}/webAuth/${encodeURIComponent(uid)}.json?auth=${encodeURIComponent(dbSecret)}`;
+  const g = await fetch(url, { headers: { 'X-Firebase-ETag': 'true' } });
+  if (!g.ok) throw new Error('webAuth ' + g.status);
+  const etag = g.headers.get('etag') || 'null_etag';
+  let cur = await g.json();
+  if (cur == null) {
+    const p = await fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'if-match': etag }, body: JSON.stringify(h) });
+    if (p.ok) cur = h;
+    else if (p.status === 412) {
+      const g2 = await fetch(url);
+      cur = g2.ok ? await g2.json() : null;
+    } else throw new Error('webAuth ' + p.status);
+  }
+  if (cur === h) {
+    webOk.set(uid, { h, t: Date.now() });
+    return true;
+  }
+  return false;
+}
 // Umumiy ma'lumotlar uchun CDN kesh muddati (soniya)
 const SHARED_TTL = { leaderboard: 30, config: 30, challenges: 30, words: 600, packs: 600, hall: 3600 };
 
@@ -15,7 +55,7 @@ const reply = (status, body) => ({
     'Content-Type': 'application/json',
     'Cache-Control': 'no-store',
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Content-Type, x-telegram-init-data, x-account-id',
+    'Access-Control-Allow-Headers': 'Content-Type, x-telegram-init-data, x-account-id, x-web-secret',
     'Access-Control-Allow-Methods': 'GET, PUT, PATCH, DELETE, OPTIONS',
   },
   body: typeof body === 'string' ? body : JSON.stringify(body),
@@ -28,7 +68,7 @@ export const handler = async event => {
   const secret = process.env.FIREBASE_DB_SECRET;
   if (!base) return reply(503, { error: 'Baza manzili sozlanmagan' });
 
-  const method = String(event.httpMethod || 'GET').toUpperCase();
+  let method = String(event.httpMethod || 'GET').toUpperCase();
   if (!['GET', 'PUT', 'PATCH', 'DELETE'].includes(method)) return reply(405, { error: 'Usul ruxsat etilmagan' });
 
   const path = String(event.queryStringParameters?.p || '').replace(/^\/+|\/+$/g, '');
@@ -56,27 +96,49 @@ export const handler = async event => {
     }
   }
 
-  // Yozish va o'chirish amallari uchun foydalanuvchi shaxsini tekshirish
-  if (method !== 'GET') {
-    const token = process.env.BOT_TOKEN;
-    const initData = event.headers['x-telegram-init-data'] || event.queryStringParameters?.initData;
-    const accountHeader = event.headers['x-account-id'] || '';
-
-    // 1. Telegram foydalanuvchisi tekshiruvi (tg_ bilan boshlanuvchi hisoblar)
-    let authenticatedTgId = null;
-    if (token && initData) {
-      const user = verifyInitData(initData, token);
-      if (user && user.id) {
-        authenticatedTgId = String(user.id);
+  const token = process.env.BOT_TOKEN;
+  const initData = event.headers['x-telegram-init-data'] || event.queryStringParameters?.initData;
+  const webSecret = event.headers['x-web-secret'] || '';
+  let authenticatedTgId = null;
+  if (token && initData) {
+    const user = verifyInitData(initData, token);
+    if (user && user.id) authenticatedTgId = String(user.id);
+  }
+  // uid egasi ekanini tekshiradi: tg_ — Telegram imzosi bilan, web_ — qurilma siri bilan. Boshqa shakldagi ID lar yopiq.
+  // Natija: null — mumkin, aks holda javob (reply) obyekti
+  const checkOwner = async uid => {
+    if (uid.startsWith('tg_')) {
+      if (!token) return reply(503, { error: 'Server sozlanmagan (BOT_TOKEN yo‘q)' });
+      if (!authenticatedTgId || authenticatedTgId !== uid.replace(/^tg_/, '')) return reply(401, { error: 'Telegram imzosi tasdiqlanmadi yoki hisob boshqaga tegishli' });
+      return null;
+    }
+    if (/^web_[A-Za-z0-9]{3,40}$/.test(uid)) {
+      try {
+        return (await webAuthOk(base, secret, uid, webSecret)) ? null : reply(401, { error: 'Brauzer hisobi siri mos kelmadi. Hisobni yangi havola orqali ulang' });
+      } catch (e) {
+        return reply(502, { error: 'Hisobni tekshirib bo‘lmadi' });
       }
     }
+    return reply(401, { error: 'Hisob turi noma’lum' });
+  };
 
-    // Telegram ID tekshiruvini qat'iy qilish
-    if (targetId.startsWith('tg_')) {
-      const expectedTgId = targetId.replace(/^tg_/, '');
-      if (token && (!authenticatedTgId || authenticatedTgId !== expectedTgId)) {
-        return reply(401, { error: 'Telegram imzosi tasdiqlanmadi yoki hisob boshqaga tegishli' });
-      }
+  // Ixtiyoriy: butun progress (state/<uid>) ni boshqalar o'qiy olmasin (STATE_PRIVATE=1 va Firebase qoidalarida state ni yopish bilan birga)
+  if (method === 'GET' && root === 'state' && process.env.STATE_PRIVATE === '1') {
+    const denied = targetId ? await checkOwner(targetId) : reply(403, { error: 'Ildizni o‘qib bo‘lmaydi' });
+    if (denied) return denied;
+  }
+
+  if (method !== 'GET') {
+    // Xavfsizlik: BOT_TOKEN bo'lmasa imzoni tekshirib bo'lmaydi — yozish butunlay yopiladi (faqat mahalliy sinov uchun ALLOW_UNSIGNED_WRITES=1)
+    if (!token && process.env.ALLOW_UNSIGNED_WRITES !== '1') {
+      return reply(503, { error: 'Server sozlanmagan: BOT_TOKEN yo‘q, yozish o‘chirilgan' });
+    }
+    const unsigned = !token; // faqat ALLOW_UNSIGNED_WRITES=1 bilan mahalliy sinov
+
+    // 1. Hisob egasi tekshiruvi (root = leaderboard/state — targetId)
+    if (!unsigned && (root === 'leaderboard' || root === 'state')) {
+      const denied = await checkOwner(targetId);
+      if (denied) return denied;
     }
 
     // Do'st duellari: o'yinchi (players/<uid>), raund (rounds/rN/<uid>) va natija (res/rN/<uid>) faqat o'z egasi tomonidan yoziladi
@@ -84,10 +146,9 @@ export const handler = async event => {
       const seg = parts[2];
       const uidSeg = seg === 'players' ? parts[3] : seg === 'rounds' || seg === 'res' ? parts[4] : '';
       if (seg !== 'meta' && !uidSeg) return reply(403, { error: 'Duel yo\'li noto\'g\'ri' });
-      if (uidSeg && uidSeg.startsWith('tg_') && token) {
-        if (!authenticatedTgId || authenticatedTgId !== uidSeg.replace(/^tg_/, '')) {
-          return reply(401, { error: 'Dueldagi Telegram imzosi tasdiqlanmadi' });
-        }
+      if (uidSeg && !unsigned) {
+        const denied = await checkOwner(uidSeg);
+        if (denied) return denied;
       }
     }
 
@@ -108,11 +169,9 @@ export const handler = async event => {
     // Duellar va chellenjlarda o'yinchilar yozuvi tekshiruvi
     if ((root === 'duels' || root === 'challenges') && parts[2] === 'players' && parts[3]) {
       const playerUid = parts[3];
-      if (playerUid.startsWith('tg_') && token) {
-        const expected = playerUid.replace(/^tg_/, '');
-        if (!authenticatedTgId || authenticatedTgId !== expected) {
-          return reply(401, { error: 'Bellashuvdagi Telegram imzosi tasdiqlanmadi' });
-        }
+      if (!unsigned) {
+        const denied = await checkOwner(playerUid);
+        if (denied) return denied;
       }
     }
   }
@@ -130,7 +189,17 @@ export const handler = async event => {
     }
 
     // Anti-cheat & validatsiya
-    if (root === 'leaderboard' && parsed && typeof parsed === 'object') {
+    if (root === 'leaderboard' && parsed && typeof parsed === 'object' && !Array.isArray(parsed) && parts.length === 2) {
+      // Reyting yozuvi HAR DOIM qo'shib (PATCH) yoziladi: PUT butun yozuvni almashtirib adj/refs/off/hidden kabi server maydonlarini o'chirib yuborardi
+      method = 'PATCH';
+      for (const k of SERVER_OWNED) delete parsed[k];
+      if (parsed.xpOffset !== undefined && Number(parsed.xpOffset) !== 0) delete parsed.xpOffset; // noldan boshqa ofsetni faqat admin qo'yadi
+      for (const [k, max] of Object.entries(NUM_LIMITS)) {
+        if (parsed[k] === undefined) continue;
+        const v = Number(parsed[k]);
+        if (!Number.isFinite(v) || v < 0) delete parsed[k];
+        else parsed[k] = Math.min(Math.round(v), max);
+      }
       if (parsed.xp !== undefined) {
         const xpNum = Number(parsed.xp);
         if (!Number.isFinite(xpNum) || xpNum < 0 || xpNum > 100000000) {
@@ -143,22 +212,48 @@ export const handler = async event => {
           return reply(400, { error: "Streak noto'g'ri" });
         }
       }
-      // Admin XP tuzatishi (adj/adjV) faqat admin paneldan o'zgaradi — ilova yozolmaydi
-      if ('adj' in parsed || 'adjV' in parsed || 'hasGrant' in parsed || 'refs' in parsed || 'off' in parsed) {
-        delete parsed.off; // bezaklarni yoqish/o'chirish — faqat admin (foydalanuvchi o'zi qayta yoqib ololmasin)
-        delete parsed.adj;
-        delete parsed.adjV;
-        delete parsed.refs; // taklif qilingan do'stlar soni — faqat server yozadi
-        delete parsed.hasGrant; // faqat server qo'yadi
-        body = JSON.stringify(parsed);
+      // XP / streak o'sish tezligi chegarasi (oldingi qabul qilingan qiymatga nisbatan)
+      if (parsed.xp !== undefined || parsed.streak !== undefined) {
+        let prev = null;
+        try {
+          const pr = await fetch(`${base}/${path}.json${secret ? `?auth=${encodeURIComponent(secret)}` : ''}`);
+          if (!pr.ok) return reply(502, { error: 'Reyting yozuvini tekshirib bo‘lmadi' });
+          prev = await pr.json();
+        } catch {
+          return reply(502, { error: 'Reyting yozuvini tekshirib bo‘lmadi' });
+        }
+        const now = Date.now();
+        const lastT = Number(prev?.sxt) || Math.min(Number(prev?.ts) || 0, now); // eski yozuvlarda sxt yo'q — ts ishlatiladi
+        const hours = prev && lastT ? Math.min(Math.max((now - lastT) / 3600000, 0), XP_MAX_HOURS) : 0;
+        if (parsed.xp !== undefined) {
+          const want = Math.round(Number(parsed.xp));
+          let ceil;
+          if (!prev || !Number(prev.ts)) ceil = XP_FIRST;
+          else {
+            const adjPending = Math.max(0, (Number(prev.adj) || 0) - (Number(prev.sxa) || 0)); // admin qo'shgan, ilova hali qo'llamagan XP
+            const grantPending = Math.max(0, (Number(prev.xg) || 0) - (Number(prev.sxg) || 0)); // sovg'a sifatida berilgan (grants.mjs yozadi), ilova hali qo'shmagan XP
+            ceil = (Number(prev.xp) || 0) + Math.max(0, Number(prev.xpOffset) || 0) + adjPending + grantPending + XP_BURST + Math.round(hours * XP_PER_HOUR);
+          }
+          parsed.xp = Math.min(want, ceil);
+        }
+        if (parsed.streak !== undefined) {
+          const want = Math.round(Number(parsed.streak));
+          const ceil = !prev || !Number(prev.ts) ? STREAK_FIRST : (Number(prev.streak) || 0) + 3 + Math.ceil(hours / 24);
+          parsed.streak = Math.min(want, ceil);
+        }
+        if (parsed.xp !== undefined) {
+          parsed.sxt = now;
+          parsed.sxa = Number(prev?.adj) || 0;
+          parsed.sxg = Number(prev?.xg) || 0;
+        }
       }
       for (const k of ['fr', 'nf', 'nc', 'ns', 'ti', 'rb', 'au', 'na', 'sp']) {
-        if (k in parsed) { parsed[k] = String(parsed[k] ?? '').slice(0, 24); body = JSON.stringify(parsed); }
+        if (k in parsed) parsed[k] = String(parsed[k] ?? '').slice(0, 24);
       }
       if (parsed.name && typeof parsed.name === 'string') {
         parsed.name = parsed.name.replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, 60);
-        body = JSON.stringify(parsed);
       }
+      body = JSON.stringify(parsed);
     }
 
     if (root === 'bduels') {
