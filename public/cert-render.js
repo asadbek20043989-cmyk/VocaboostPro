@@ -747,8 +747,8 @@ var VBC = (() => {
       plateH: 50,
       plateW: 240,
       plateGap: 16,
-      qr: [1444, 788, 134],
-      // Pastki o'ngdagi maxsus oltin hoshiyali kvadrat
+      qr: [1482, 795.5, 102],
+      qrPlate: [1421, 736, 123, 120, 14],
       date: [142, 812, 0, 21]
       // 142 da 📅 Sana, 456 da 🏆 № ID
     }
@@ -1075,11 +1075,17 @@ var VBC = (() => {
     const qs = L.qr[2];
     const qx = L.qr[0] - qs / 2, qy = L.qr[1] - qs / 2;
     ctx.save();
-    ctx.shadowColor = "rgba(0,0,0,0.5)";
-    ctx.shadowBlur = 10;
-    ctx.fillStyle = "#FFFFFF";
-    rrect(ctx, qx - 8, qy - 8, qs + 16, qs + 16, 8);
-    ctx.fill();
+    if (L.qrPlate) {
+      ctx.fillStyle = "#FFFFFF";
+      rrect(ctx, L.qrPlate[0], L.qrPlate[1], L.qrPlate[2], L.qrPlate[3], L.qrPlate[4]);
+      ctx.fill();
+    } else {
+      ctx.shadowColor = "rgba(0,0,0,0.5)";
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = "#FFFFFF";
+      rrect(ctx, qx - 8, qy - 8, qs + 16, qs + 16, 8);
+      ctx.fill();
+    }
     ctx.restore();
     if (c.verified !== false) drawQr(ctx, certUrl(c.id), qx, qy, qs, { dark: "#0A1220", light: "#FFFFFF", quiet: 0, ecc: "M" });
     else {

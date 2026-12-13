@@ -861,3 +861,8 @@ html.vb-lite .blur-2xl, html.vb-lite .blur-xl, html.vb-lite .blur-3xl { filter: 
 
 /* Uzun ro'yxatlarda ekrandan tashqaridagi qatorlar chizilmaydi */
 .vb-row-cv { content-visibility: auto; contain-intrinsic-size: auto 64px; }
+
+/* Yangi yil bezagi */
+@keyframes ny-twinkle { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+.ny-bulb { animation: ny-twinkle 1.8s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .ny-bulb { animation: none; } }

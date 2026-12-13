@@ -59,3 +59,7 @@ Sinalmagan: haqiqiy Telegram ichida / Firebase'da qo'lda sinov (bu muhitda yo'q)
 - Ixtiyoriy maxfiylik: STATE_PRIVATE=1 + VITE_STATE_VIA_PROXY=1 + Firebase qoidasida `state` ".read": false.
 - Brauzer hisobini boshqa qurilmaga ulash havolasi endi `&k=<sir>` ni ham o'z ichiga oladi (eski havola bilan ulangan qurilma yozolmaydi — yangi havolani nusxalang).
 - Testlar: `npm test` (chat 18, blitz 11, security 18).
+
+## v20 — Yangi yil bezagi + sertifikat QR
+- `NewYearDecor.tsx`: 1-dekabr–15-yanvar oralig‘ida avtomatik: tepada yonib-o‘chuvchi chiroqli girlyanda, yengil qor (do‘kondagi Qor/Yomg‘ir mavzusi yoqilgan bo‘lsa, takrorlanmaydi), logotipda Santa qalpoqchasi. `prefers-reduced-motion` hurmat qilinadi.
+- «Minnatdorchilik» sertifikati: QR endi fondagi oltin kvadratning ichiga aniq joylashadi (`qrPlate`, certificate.ts va public/cert-render.js).

@@ -1,5 +1,6 @@
 import React from 'react';
 import { PremiumTick } from './PremiumTick';
+import { SantaHat } from './NewYearDecor';
 import { Volume2, VolumeX, Sun, Moon, Star, Ticket, Gift } from 'lucide-react';
 import { useSfx } from '../services/sound';
 import { useTheme } from '../services/theme';
@@ -22,7 +23,7 @@ export const Logo: React.FC<{ className?: string; glow?: boolean }> = ({ classNa
 /** Logotip + nom + rasmiy tasdiq belgisi (tepa panel uchun) */
 export const BrandMark: React.FC<{ className?: string }> = ({ className = '' }) => (
   <div className={`flex items-center gap-2.5 min-w-0 ${className}`}>
-    <span className="vb-logo-ring"><Logo className="w-9 h-9 shrink-0" /></span>
+    <span className="vb-logo-ring relative"><Logo className="w-9 h-9 shrink-0" /><SantaHat /></span>
     <span className="text-[17px] font-extrabold tracking-tight text-white truncate">
       Voca<span className="text-amber-400">Boost</span>
     </span>

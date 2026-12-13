@@ -13,6 +13,7 @@ import { RankChangePopup, loadLastRank, saveLastRank, RankDelta } from './compon
 import { BrandMark, Logo, HeaderActions } from './components/Brand';
 import { installGlobalClickSound } from './services/sound';
 import { WeatherFx } from './components/WeatherFx';
+import { NewYearDecor } from './components/NewYearDecor';
 import { RatingModal } from './components/RatingModal';
 import { PromoModal } from './components/PromoModal';
 import { SurveyModal, SurveyData } from './components/SurveyModal';
@@ -367,6 +368,7 @@ export default function App() {
         <MainScreen />
       </Suspense>
       <WeatherFx />
+      <NewYearDecor />
     </AppProvider>
   );
 }
