@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
+import { createSnow } from '../services/snowfx';
 
 type P = { x: number; y: number; v: number; s: number; r: number; w: number; o: number };
 
@@ -16,6 +17,18 @@ export const WeatherFx: React.FC = () => {
   useEffect(() => {
     const cv = ref.current;
     if (!kind || !cv) return;
+    if (kind === 'snow') {
+      const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const weak = ((navigator as any).hardwareConcurrency || 4) <= 4;
+      const area = Math.min(1.5, Math.max(0.8, (innerWidth * innerHeight) / (390 * 800)));
+      const fx = createSnow(cv, { count: Math.round((reduce ? 30 : weak ? 55 : 90) * area), reduce });
+      let raf = 0, last = 0, run = true;
+      const loop = (t: number) => { if (!run) return; const dt = Math.min(0.05, (t - (last || t)) / 1000); last = t; fx.frame(dt); raf = requestAnimationFrame(loop); };
+      const vis = () => { if (document.hidden) { run = false; cancelAnimationFrame(raf); } else if (!run) { run = true; last = 0; raf = requestAnimationFrame(loop); } };
+      document.addEventListener('visibilitychange', vis); addEventListener('resize', fx.resize);
+      raf = requestAnimationFrame(loop);
+      return () => { run = false; cancelAnimationFrame(raf); document.removeEventListener('visibilitychange', vis); removeEventListener('resize', fx.resize); };
+    }
     const ctx = cv.getContext('2d');
     if (!ctx) return;
     let w = 0, h = 0, raf = 0, last = 0, running = true;

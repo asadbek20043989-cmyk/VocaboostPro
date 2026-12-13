@@ -63,3 +63,5 @@ Sinalmagan: haqiqiy Telegram ichida / Firebase'da qo'lda sinov (bu muhitda yo'q)
 ## v20 — Yangi yil bezagi + sertifikat QR
 - `NewYearDecor.tsx`: 1-dekabr–15-yanvar oralig‘ida avtomatik: tepada yonib-o‘chuvchi chiroqli girlyanda, yengil qor (do‘kondagi Qor/Yomg‘ir mavzusi yoqilgan bo‘lsa, takrorlanmaydi), logotipda Santa qalpoqchasi. `prefers-reduced-motion` hurmat qilinadi.
 - «Minnatdorchilik» sertifikati: QR endi fondagi oltin kvadratning ichiga aniq joylashadi (`qrPlate`, certificate.ts va public/cert-render.js).
+- `TabBoundary.tsx`: So‘zlar/Liga/O‘yinlar/Do‘kon bo‘limida chizish xatosi chiqsa, butun ilova bo‘shab qolmaydi — «Qayta urinish» + xato matni chiqadi. Eski fayl topilmasa (`vite:preloadError`) sahifa bir marta o‘zi yangilanadi.
+- Qor yangilandi (`services/snowfx.ts`): 3 chuqurlik qatlami, shamol, tebranish, yaqin parchalar olti qirrali kristall shaklida. Yangi yil bezagi va do‘kondagi «Qor» mavzusi bir xil qordan foydalanadi.

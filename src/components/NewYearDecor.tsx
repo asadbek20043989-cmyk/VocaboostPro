@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
+import { createSnow } from '../services/snowfx';
 
 /** Yangi yil bezagi faqat 1-dekabrdan 15-yanvargacha avtomatik yoqiladi. */
 export const isNewYearSeason = (d = new Date()) => {
@@ -34,37 +35,22 @@ const Garland: React.FC = () => {
   );
 };
 
-/** Yengil qor (do'kondagi «Qor» mavzusi yoqilgan bo'lsa, qayta chizilmaydi) */
+/** Haqiqiy qordek yog'adigan qor (do'kondagi «Qor» mavzusi yoqilgan bo'lsa, qayta chizilmaydi) */
 const Snow: React.FC = () => {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
-    const cv = ref.current; const ctx = cv?.getContext('2d');
-    if (!cv || !ctx) return;
+    const cv = ref.current;
+    if (!cv) return;
     const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const weak = ((navigator as any).hardwareConcurrency || 4) <= 4;
-    const dpr = Math.min(devicePixelRatio || 1, 2);
-    let w = 0, h = 0, raf = 0, last = 0, run = true;
-    const size = () => { w = innerWidth; h = innerHeight; cv.width = w * dpr; cv.height = h * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); };
-    size();
-    const N = reduce ? 14 : weak ? 28 : 46;
-    const mk = (init: boolean) => ({ x: Math.random() * w, y: init ? Math.random() * h : -8, v: 22 + Math.random() * 34, s: Math.random() * 6.28, w: 0.4 + Math.random(), r: 1 + Math.random() * 2.2, o: 0.35 + Math.random() * 0.5 });
-    const ps = Array.from({ length: N }, () => mk(true));
-    const frame = (t: number) => {
-      if (!run) return;
-      const dt = Math.min(0.05, (t - (last || t)) / 1000); last = t;
-      ctx.clearRect(0, 0, w, h);
-      for (const p of ps) {
-        p.y += p.v * dt; p.s += p.w * dt; p.x += Math.sin(p.s) * 14 * dt;
-        ctx.fillStyle = `rgba(255,255,255,${p.o})`;
-        ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.283); ctx.fill();
-        if (p.y > h + 5) Object.assign(p, mk(false));
-      }
-      raf = requestAnimationFrame(frame);
-    };
-    const vis = () => { if (document.hidden) { run = false; cancelAnimationFrame(raf); } else if (!run) { run = true; last = 0; raf = requestAnimationFrame(frame); } };
-    document.addEventListener('visibilitychange', vis); addEventListener('resize', size);
-    raf = requestAnimationFrame(frame);
-    return () => { run = false; cancelAnimationFrame(raf); document.removeEventListener('visibilitychange', vis); removeEventListener('resize', size); };
+    const area = Math.min(1.5, Math.max(0.8, (innerWidth * innerHeight) / (390 * 800)));
+    const fx = createSnow(cv, { count: Math.round((reduce ? 30 : weak ? 55 : 90) * area), reduce });
+    let raf = 0, last = 0, run = true;
+    const loop = (t: number) => { if (!run) return; const dt = Math.min(0.05, (t - (last || t)) / 1000); last = t; fx.frame(dt); raf = requestAnimationFrame(loop); };
+    const vis = () => { if (document.hidden) { run = false; cancelAnimationFrame(raf); } else if (!run) { run = true; last = 0; raf = requestAnimationFrame(loop); } };
+    document.addEventListener('visibilitychange', vis); addEventListener('resize', fx.resize);
+    raf = requestAnimationFrame(loop);
+    return () => { run = false; cancelAnimationFrame(raf); document.removeEventListener('visibilitychange', vis); removeEventListener('resize', fx.resize); };
   }, []);
   return <canvas ref={ref} aria-hidden className="fixed inset-0 w-full h-full pointer-events-none" style={{ zIndex: 98 }} />;
 };

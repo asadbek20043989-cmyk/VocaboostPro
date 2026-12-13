@@ -14,6 +14,7 @@ import { BrandMark, Logo, HeaderActions } from './components/Brand';
 import { installGlobalClickSound } from './services/sound';
 import { WeatherFx } from './components/WeatherFx';
 import { NewYearDecor } from './components/NewYearDecor';
+import { TabBoundary } from './components/TabBoundary';
 import { RatingModal } from './components/RatingModal';
 import { PromoModal } from './components/PromoModal';
 import { SurveyModal, SurveyData } from './components/SurveyModal';
@@ -283,12 +284,14 @@ const MainScreen: React.FC = () => {
         )}
 
         {activeTab === 'home' && <HomeTab />}
-        <Suspense fallback={<div className="py-16 text-center text-xs text-slate-500">Yuklanmoqda…</div>}>
-          {activeTab === 'words' && <WordsTab />}
-          {activeTab === 'games' && <GamesTab />}
-          {activeTab === 'leaderboard' && <LeaderboardTab />}
-          {activeTab === 'shop' && <ShopTab />}
-        </Suspense>
+        <TabBoundary resetKey={activeTab}>
+          <Suspense fallback={<div className="py-16 text-center text-xs text-slate-500">Yuklanmoqda…</div>}>
+            {activeTab === 'words' && <WordsTab />}
+            {activeTab === 'games' && <GamesTab />}
+            {activeTab === 'leaderboard' && <LeaderboardTab />}
+            {activeTab === 'shop' && <ShopTab />}
+          </Suspense>
+        </TabBoundary>
       </div>
       <BottomNav />
       {activeTab !== 'home' && <LofiMini />}

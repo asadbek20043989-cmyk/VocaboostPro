@@ -6,6 +6,11 @@ import { initPerf } from './services/perf';
 
 initPerf();
 
+// Yangi versiya chiqib, eski fayl topilmasa (Vite) — sahifani bir marta yangilaymiz
+window.addEventListener('vite:preloadError', () => {
+  try { if (!sessionStorage.getItem('vb_chunk_reload')) { sessionStorage.setItem('vb_chunk_reload', '1'); location.reload(); } } catch { /* ignore */ }
+});
+
 // PWA Service Worker ro'yxatga olish (Offline rejim va kesh)
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator && window.location.protocol === 'https:') {
   window.addEventListener('load', () => {
